@@ -6,8 +6,8 @@ updated: 2026-12-19
 
 # Roadmap
 
-> **Current Phase:** 1 - Core Mirroring MVP (Code Verified 11/11; Hardware Pending) → Planning Phase 2
-> **Status:** executing Phases 1–5 sequentially (automated/code verification complete; hardware gates tracked openly)
+> **Current Phase:** 2 - Encrypted Split-Lane Transport (Code Verified 12/12; Hardware Pending) → Phase 3
+> **Status:** executing Phases 2–5 sequentially (automated/code verification complete; hardware gates tracked openly)
 > **Source Blueprint:** [android-mirroring-blueprint.md](../android-mirroring-blueprint.md)
 > **Git Workflow:** Every phase executes on its own feature branch off `main` and merges into `main` only after every Level Check passes.
 
@@ -71,17 +71,24 @@ updated: 2026-12-19
 ---
 
 ### Phase 2: Encrypted Split-Lane Transport — QUIC / TLS 1.3 (Blueprint Level 2)
-**Status:** ⬜ Not Started
-**Branch:** `feat/level-2-quic-transport` (tag: `v0.2.0-level2`)
+**Status:** ✅ Code Complete & Verified (12/12 automated; ⏳ HW Wireshark/cable-pull checks in `docs/LEVEL2_CHECKLIST.md`)
+**Branch:** `feat/level-2-quic-transport` (tag: `v0.2.0-level2-code`)
 **Objective:** Replace raw transport with encrypted split-lane QUIC (`quinn` + `rustls` TLS 1.3): Lane A unreliable datagrams for video (stale-frame drop + IDR keyframe request on loss), Lane B reliable low-latency stream for input + 2 s heartbeat, pinned public-key verification, and ephemeral key wiping on teardown.
 **Depends on:** Phase 1
 **Requirements:** REQ-07, REQ-08, NFR-04, NFR-05, NFR-06, CON-03, CON-04
 
 **Level 2 Check (Must-Haves):**
-- [ ] Wireshark capture shows 100% encrypted traffic (no readable headers or video frames).
-- [ ] Simulated 5% packet loss degrades video briefly without freezing mouse/keyboard input.
-- [ ] Connecting an untrusted device/key is immediately rejected.
-- [ ] Pulling the network cable triggers clean disconnect + key wipe within <= 3 seconds.
+- [ ] Wireshark capture shows 100% encrypted traffic (no readable headers or video frames). *(loopback UDP proxy byte inspection verified; external Wireshark check open)*
+- [ ] Simulated 5% packet loss degrades video briefly without freezing mouse/keyboard input. *(loopback UDP 5%-loss proxy test verified; physical handset check open)*
+- [ ] Connecting an untrusted device/key is immediately rejected. *(automated mutual Ed25519 pinning rejection verified)*
+- [ ] Pulling the network cable triggers clean disconnect + key wipe within <= 3 seconds. *(loopback cutoff proxy + `zeroize` verified; physical cable-pull check open)*
+
+**Plans:**
+- [x] Plan 2.1 (`1-PLAN.md`, wave 1, 3 tasks): `ring` TLS 1.3-only backend, Ed25519 pinning, X25519+HKDF zeroized secrets, `KeyVault` (`095daf0`)
+- [x] Plan 2.2 (`2-PLAN.md`, wave 1, 3 tasks): `mirror-helper/` TLS/QUIC contracts, JCA pinning, key zeroing, heartbeat watchdog (`6901926`)
+- [x] Plan 2.3 (`3-PLAN.md`, wave 2, 3 tasks): Lane A datagrams + IDR recovery, Lane B replay-safe watchdog, `QuicServer`/`QuicSession` (`0437d99`)
+- [x] Plan 2.4 (`4-PLAN.md`, wave 3, 3 tasks): UDP proxy, zero-plaintext, pinning, 5%-loss, replay & <=3s cutoff tests (`62358e1`)
+- [x] Plan 2.5 (`5-PLAN.md`, wave 4, 3 tasks): `modorid-desktop` `--mode quic`/`--smoke-quic-loopback` + `docs/LEVEL2_CHECKLIST.md` (`9fc7534`)
 
 ---
 
@@ -137,7 +144,7 @@ updated: 2026-12-19
 |-------|-----------------|--------|--------|-------|----------|
 | 0 | Level 0 — Protocol Spec & Docs | `feat/level-0-protocol-spec` | ✅ Verified | 3 | 3 |
 | 1 | Level 1 — Core Mirroring MVP | `feat/level-1-core-mvp` | ✅ Code Verified (⏳ HW) | 8 | 8 |
-| 2 | Level 2 — QUIC/TLS 1.3 Transport | `feat/level-2-quic-transport` | ⬜ | — | — |
+| 2 | Level 2 — QUIC/TLS 1.3 Transport | `feat/level-2-quic-transport` | ✅ Code Verified (⏳ HW) | 5 | 5 |
 | 3 | Level 3 — BLE & Wi-Fi Direct | `feat/level-3-ble-wifidirect` | ⬜ | — | — |
 | 4 | Level 4 — Biometrics, Dark Screen & Logs | `feat/level-4-security-ux` | ⬜ | — | — |
 | 5 | Level 5 — CI/CD, Signing & Beta Release | `chore/level-5-release-pipeline` | ⬜ | — | — |
@@ -150,7 +157,7 @@ updated: 2026-12-19
 |-------|---------|-----------|----------|
 | 0 | 2026-12-19 | 2026-12-19 | < 1 session |
 | 1 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
-| 2 | — | — | — |
+| 2 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 3 | — | — | — |
 | 4 | — | — | — |
 | 5 | — | — | — |

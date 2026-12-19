@@ -7,20 +7,20 @@ updated: 2026-12-19
 ## Current Position
 
 **Milestone:** Modorid v1.0 Beta
-**Phase:** 1 - Core Mirroring MVP (Code Verified 11/11; ⏳ Hardware Pending) → Planning Phase 2
-**Status:** phase 1 automated verification passed (`.gsd/phases/1/VERIFICATION.md`); planning Phase 2
-**Branch:** `feat/level-1-core-mvp` (8 commits ahead of `main` @ `v0.0.1-level0`: `a0c9eb2`, `09c0dcd`, `4bcb05c`, `a1ef16d`, `04bf26d`, `fbae034`, `610701e`, `a25a877`)
-**Plan:** 8/8 Phase 1 plans complete; Phase 2 planner running
+**Phase:** 2 - Encrypted Split-Lane Transport (Code Verified 12/12; ⏳ HW Checks Open) → Phase 3
+**Status:** phase 2 automated verification passed (`.gsd/phases/2/VERIFICATION.md`); ready to merge/push and execute Phase 3
+**Branch:** `feat/level-2-quic-transport` (5 commits ahead of `main` @ `v0.1.0-level1-code`: `6901926`, `095daf0`, `0437d99`, `62358e1`, `9fc7534`)
+**Plan:** 5/5 Phase 2 plans complete; 5/5 Phase 3 plans ready in `.gsd/phases/3/`
 
 ## Last Action
 
-Merged Phase 0 into `main` (tagged `v0.0.1-level0`). Installed `rustup` (`stable-x86_64-pc-windows-gnu`, `rustc 1.100.1`, `clippy`, `rustfmt`) and added Android SDK `platform-tools` (`adb 37.0.1`) to User `PATH`. Executed all 8 Phase 1 plans and passed independent `gsd-verifier` (11/11 automated/code must-haves).
+Merged Phase 1 into `main` (`v0.1.0-level1-code`) and pushed to `origin`. Executed all 5 Phase 2 plans (`quinn 0.11.12` + `rustls 0.23.49` TLS 1.3-only on `ring 0.17.14`), ran live `--smoke-quic-loopback`, and passed independent `gsd-verifier` (12/12 automated must-haves).
 
 ## Next Steps
 
-1. Commit `.gsd/phases/1/` + updated tracking docs, merge `feat/level-1-core-mvp` → `main` (`v0.1.0-level1-code`).
-2. Create `feat/level-2-quic-transport` off `main`, execute Phase 2 plans, verify, and proceed sequentially through Phases 3–5.
-3. Run physical-device & optional FFmpeg checks in `docs/LEVEL1_CHECKLIST.md` once an Android device & FFmpeg dev libs are attached.
+1. Commit `.gsd/phases/2/` + updated tracking docs, merge `feat/level-2-quic-transport` → `main` (`v0.2.0-level2-code`), push to `origin`.
+2. Create `feat/level-3-ble-wifidirect` off `main`, execute Phase 3 plans (5 plans across 3 waves), verify, open Connect UI, merge & push.
+3. Proceed sequentially through Phase 4 (Biometrics, Dark Screen & Logs) and Phase 5 (CI/CD, Signing & Release).
 
 ## Active Decisions
 
