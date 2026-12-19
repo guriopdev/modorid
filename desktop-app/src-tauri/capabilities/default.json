@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Minimal least-privilege capability for the Modorid main window (core:default only).",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

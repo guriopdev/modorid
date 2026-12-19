@@ -18,10 +18,13 @@ google-services.json
 android-app/build/
 android-app/.gradle/
 mirror-helper/build/
+mirror-helper/.gradle/
+mirror-helper/out/
 *.apk
 *.aab
 
 # Rust / Tauri
+desktop-app/target/
 desktop-app/src-tauri/target/
 desktop-app/node_modules/
 desktop-app/dist/

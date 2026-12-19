@@ -1,0 +1,21 @@
+[package]
+name = "modorid-tauri"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = []
+# Enables full Tauri v2 WebView2 runtime integration (Phase 3/4; requires build.rs + tauri-build + WebView2).
+tauri-app = ["dep:tauri"]
+
+[dependencies]
+modorid-protocol = { path = "../crates/modorid-protocol" }
+modorid-transport = { path = "../crates/modorid-transport" }
+modorid-core = { path = "../crates/modorid-core" }
+serde = { version = "1.0", features = ["derive"] }
+thiserror = "2.0"
+tauri = { version = "2", optional = true }
+
+[dev-dependencies]
+serde_json = "1.0"
