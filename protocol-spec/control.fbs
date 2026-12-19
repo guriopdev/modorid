@@ -1,0 +1,110 @@
+// Modorid wire protocol — Control lane schema (Lane B: reliable low-latency QUIC stream).
+// Never add raw account identifiers, credentials, static hardware addresses, or private keys.
+
+namespace Modorid.Protocol;
+
+/// Feature and codec capabilities advertised during session handshake.
+enum CapabilityFlags : ubyte (bit_flags) {
+  /// Hardware H.264 encode/decode support.
+  H264,
+  /// Hardware HEVC (H.265) encode/decode support.
+  HEVC,
+  /// Dark physical screen mirroring support.
+  DARK_SCREEN,
+  /// Opt-in text-only clipboard synchronization support.
+  CLIPBOARD_TEXT,
+  /// Peer requires per-session biometric verification before streaming.
+  BIOMETRIC_REQUIRED,
+}
+
+/// Current physical/virtual display state reported in Heartbeat messages.
+enum ScreenState : ubyte {
+  UNKNOWN = 0,
+  ON = 1,
+  OFF = 2,
+  DARK_MIRROR = 3,
+  LOCKED = 4,
+}
+
+/// Reason code sent on graceful or error-initiated session teardown.
+enum DisconnectReason : ubyte {
+  USER_CLOSED = 0,
+  HEARTBEAT_TIMEOUT = 1,
+  PHYSICAL_UNLOCK = 2,
+  AUTH_FAILED = 3,
+  NETWORK_ERROR = 4,
+  PROTOCOL_MISMATCH = 5,
+}
+
+/// Negotiated media limits and feature flags exchanged in Handshake.
+table DeviceCapabilities {
+  /// Maximum supported frame width in pixels.
+  max_width: ushort;
+  /// Maximum supported frame height in pixels.
+  max_height: ushort;
+  /// Maximum supported frame rate in frames per second.
+  max_fps: ubyte;
+  /// Supported codec and security/UX capability flags.
+  capabilities: CapabilityFlags;
+}
+
+/// Initial session negotiation message sent inside the encrypted tunnel.
+table Handshake {
+  /// Wire protocol version agreed by sender.
+  protocol_version: ushort;
+  /// Truncated rotating hash derived from the paired identity binding (zero raw identifiers).
+  rotating_ble_hash: [ubyte] (required);
+  /// Ephemeral X25519/Ed25519 session public key; long-term keys are pinned out-of-band.
+  ephemeral_public_key: [ubyte] (required);
+  /// Optional truncated hash fingerprint of the peer's pinned long-term public key.
+  key_id_fingerprint: [ubyte];
+  /// Sender encode/decode limits and feature flags.
+  capabilities: DeviceCapabilities;
+  /// Fresh random nonce used for replay defense.
+  nonce: [ubyte];
+}
+
+/// Periodic liveness and power-state message (2-second timeout triggers teardown).
+table Heartbeat {
+  /// Monotonically increasing heartbeat sequence number.
+  sequence: ulong;
+  /// Sender monotonic timestamp in microseconds.
+  timestamp_us: ulong;
+  /// Battery charge percentage 0-100, or 255 if unknown.
+  battery_percent: ubyte = 255;
+  /// True while device is connected to external power.
+  is_charging: bool;
+  /// Current physical/mirroring display state.
+  screen_state: ScreenState;
+}
+
+/// Request emitted on Lane A packet loss to trigger an immediate IDR keyframe (Level 2+).
+table KeyframeRequest {
+  /// Sequence ID of the last intact frame received.
+  last_received_frame_id: ulong;
+  /// Monotonic request timestamp in microseconds.
+  timestamp_us: ulong;
+}
+
+/// Explicit teardown notification prior to closing the QUIC connection and zeroing keys.
+table DisconnectNotice {
+  /// Reason for disconnecting the active session.
+  reason: DisconnectReason;
+}
+
+/// Tagged union of all control-lane message payloads.
+union ControlPayload {
+  Handshake,
+  Heartbeat,
+  KeyframeRequest,
+  DisconnectNotice,
+}
+
+/// Root envelope for every control-lane message.
+table ControlMessage {
+  /// Active control message payload; receivers MUST reject missing/NONE payloads.
+  payload: ControlPayload (required);
+}
+
+root_type ControlMessage;
+file_identifier "MCTL";

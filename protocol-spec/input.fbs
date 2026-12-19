@@ -1,0 +1,49 @@
+// Modorid wire protocol — Input lane schema (Lane B: reliable low-latency QUIC stream).
+// InputPacket wraps a fixed 24-byte InputEvent struct so every serialized message stays < 64 B.
+
+namespace Modorid.Protocol;
+
+/// Supported input event kinds sent from desktop client to Android mirror helper.
+enum InputEventType : ubyte {
+  TOUCH_DOWN = 0,
+  TOUCH_MOVE = 1,
+  TOUCH_UP = 2,
+  SCROLL = 3,
+  KEY = 4,
+}
+
+/// Modifier key bit flags attached to touch, scroll, or key events.
+enum InputModifier : ushort (bit_flags) {
+  SHIFT,
+  CTRL,
+  ALT,
+  META,
+  CAPS_LOCK,
+}
+
+/// Fixed 24-byte packed input event (8-byte max alignment, zero padding, zero vtable).
+struct InputEvent {
+  /// Kind of input event (1 byte, offset 0).
+  type: InputEventType;
+  /// Multitouch pointer ID; 0 for primary mouse/touch pointer (1 byte, offset 1).
+  pointer_id: ubyte;
+  /// Active keyboard modifier bit flags (2 bytes, offset 2).
+  modifiers: InputModifier;
+  /// Normalized 0.0-1.0 X for TOUCH_*, horizontal delta for SCROLL, 0.0 for KEY (4 bytes, offset 4).
+  x: float;
+  /// Normalized 0.0-1.0 Y for TOUCH_*, vertical delta for SCROLL, 0.0 for KEY (4 bytes, offset 8).
+  y: float;
+  /// Android KeyEvent or HID keycode for KEY events; 0 otherwise (4 bytes, offset 12).
+  keycode: uint;
+  /// Monotonic sender timestamp in microseconds (8 bytes, offset 16).
+  timestamp_us: ulong;
+}
+
+/// Root table wrapping one InputEvent (FlatBuffers requires a table as root_type).
+table InputPacket {
+  /// Fixed-size input event payload.
+  event: InputEvent (required);
+}
+
+root_type InputPacket;
+file_identifier "MINP";
