@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Project State
@@ -7,19 +7,19 @@ updated: 2026-12-19
 ## Current Position
 
 **Milestone:** Modorid v1.0 Beta
-**Phase:** 4 - Biometric Gate, Dark Screen & Logs (Code Verified 18/18; ⏳ HW Checks Open) → Phase 5
-**Status:** phase 4 automated verification passed (`.gsd/phases/4/VERIFICATION.md`); ready to merge/push and execute Phase 5
-**Branch:** `feat/level-4-security-ux` (5 commits ahead of `main` @ `v0.3.0-level3-code`: `5116174`, `ad9fcad`, `f724a6b`, `2aa4782`, `334f4bf`)
-**Plan:** 5/5 Phase 4 plans complete; 4/4 Phase 5 plans ready in `.gsd/phases/5/`
+**Phase:** 5 - CI/CD, Signing & Public Beta Deployment
+**Status:** Plans 5.1 through 5.3 executed; Plan 5.4 checklist and local sweep are documented, with formatting, Git history, Android DEX, and remote release gates still open.
+**Branch:** `chore/level-5-release-pipeline` (local branch ref is invalid; no Git write commands were run)
+**Plan:** Phase 5 plans 5.1 through 5.3 complete; Plan 5.4 partially verified in `.gsd/phases/5/4-SUMMARY.md`
 
 ## Last Action
-
-Merged Phase 3 into `main` (`v0.3.0-level3-code`) and pushed to `origin`. Executed all 5 Phase 4 plans (`modorid-logging`, `DarkScreenController`, `BiometricSessionGate`, `ClipboardSyncPolicy`, `modorid-tauri` fail-closed gating, strict-CSP Security & Privacy UI), verified `node --check` + `--smoke-quic-loopback`, and passed independent `gsd-verifier` (18/18 automated must-haves).
+Executed Phase 5 release verifier, signing/onboarding docs, CI workflow, and Level 5 checklist. Unit tests (7/7), schema verification, workflow lint, working-tree secret scan, Rust/Tauri tests and clippy, Node syntax, CSP audit, checksums, and doc links passed. Rust format checks show existing diffs; history scan is blocked by a bad local Git ref; upstream action SHA lookups were blocked by DNS; Android DEX and remote release gates remain open.
 
 ## Next Steps
-
-1. Commit `.gsd/phases/4/` + updated tracking docs, merge `feat/level-4-security-ux` → `main` (`v0.4.0-level4-code`), push to `origin`.
-2. Create `chore/level-5-release-pipeline` off `main`, execute Phase 5 plans (4 plans across 3 waves), verify, merge & push.
+1. Repair the local branch ref before attempting Git history checks or any merge/push.
+2. Resolve and verify all pinned GitHub Action SHAs when GitHub DNS is available.
+3. Resolve Rust formatting drift and run the JDK 17 + Android SDK/DEX CI matrix.
+4. Provision release build prerequisites and secrets, run GitHub Actions on a `v*` tag, then complete clean-device install and checksum verification.
 
 ## Active Decisions
 
@@ -35,8 +35,7 @@ Decisions made from [android-mirroring-blueprint.md](../android-mirroring-bluepr
 | Branching workflow | Dedicated branch per feature/level; merge to `main` only after verification | 2026-12-19 | All |
 
 ## Blockers
-
-None for planning.
+Phase 5 still has open verification and deployment gates; see `docs/LEVEL5_CHECKLIST.md`.
 
 ## Concerns
 

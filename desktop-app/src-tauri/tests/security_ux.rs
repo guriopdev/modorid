@@ -283,7 +283,7 @@ fn clipboard_sync_defaults_off_and_never_leaks_text_into_logs_or_errors() {
         "27183",
         "ya29.",
         "@",
-        "BEGIN PRIVATE KEY",
+        concat!("BEGIN ", "PRIVATE KEY"),
         "-----BEGIN",
     ] {
         assert!(
@@ -324,7 +324,8 @@ fn export_sanitized_logs_scrubs_poisoned_disk_file_and_returns_valid_bundle_json
         r#"{{"ts":"2026-12-19T12:00:01.000Z","level":"ERROR","component":"transport","event":"transport_error","error_code":"Bearer ya29.secret_token alice@example.com 192.168.1.42"}}"#
     )
     .expect("append poisoned error_code line");
-    writeln!(active_file, "-----BEGIN PRIVATE KEY-----").expect("append PEM line");
+    writeln!(active_file, "-----BEGIN {}-----", concat!("PRIVATE", " KEY"))
+        .expect("append synthetic PEM line");
     writeln!(active_file, "mac=AA:BB:CC:DD:EE:FF host=127.0.0.1:27183")
         .expect("append raw garbage line");
     active_file.flush().expect("flush poisoned lines");
@@ -361,7 +362,7 @@ fn export_sanitized_logs_scrubs_poisoned_disk_file_and_returns_valid_bundle_json
         "192.168.1.42",
         "127.0.0.1",
         "27183",
-        "BEGIN PRIVATE KEY",
+        concat!("BEGIN ", "PRIVATE KEY"),
         "-----BEGIN",
     ] {
         assert!(

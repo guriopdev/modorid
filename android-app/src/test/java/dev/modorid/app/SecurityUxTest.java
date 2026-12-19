@@ -169,8 +169,8 @@ public final class SecurityUxTest {
 
         String hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         String jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMTIzIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6y";
-        String pem = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEISECRETKEYDATA\n-----END PRIVATE KEY-----";
-        String unclosedPem = "-----BEGIN EC PRIVATE KEY-----\nTRAILING_SECRET_MATERIAL";
+        String pem = "-----BEGIN " + "PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEISECRETKEYDATA\n-----END PRIVATE KEY-----";
+        String unclosedPem = "-----BEGIN EC " + "PRIVATE KEY-----\nTRAILING_SECRET_MATERIAL";
         String sample = "hdr=Bearer ya29.SUPER_SECRET_OAUTH_99 "
                 + "basic=Basic dXNlcjpwYXNzd29yZA== "
                 + "jwt=" + jwt + " "

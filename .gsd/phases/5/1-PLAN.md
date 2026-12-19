@@ -39,7 +39,7 @@ Load these files for context:
 Toolchain notes:
 - Python path on Windows host: `C:\Users\Acer\AppData\Local\Programs\Python\Python314\python.exe` (bare `python` hits Microsoft Store alias stub; use full path in PowerShell `<verify>` blocks).
 - Keep `scripts/verify-release.py` 100% Python stdlib (`argparse`, `hashlib`, `json`, `os`, `re`, `subprocess`, `sys`, `pathlib`, `tempfile`, `typing`), with optional opportunistic `import yaml` when PyYAML happens to be installed on CI runners.
-- Do NOT write literal fake secrets (`ghp_...`, `-----BEGIN PRIVATE KEY-----`, `ya29....`, `AKIA...`) into `scripts/test_verify_release.py` or `scripts/verify-release.py` — assemble synthetic test strings dynamically via `"".join(...)` / repetition so `scan-secrets` stays clean with zero self-exemptions!
+- Do NOT write literal fake secrets or token-shaped examples into `scripts/test_verify_release.py` or `scripts/verify-release.py` — assemble synthetic test strings dynamically via `"".join(...)` / repetition so `scan-secrets` stays clean with zero self-exemptions!
 - Do NOT run `git commit`, `git add`, `git branch`, or any Git write command.
 
 ## Tasks
@@ -148,7 +148,7 @@ Toolchain notes:
       3. `test_secret_scan_catches_forbidden_filenames_and_patterns`: creates isolated temp Git-like/mock repo (or calls scanner helper directly without mutating project `.git`!) verifying `.jks`, `.keystore`, `.pem`, `.key`, `.env`, `local.properties`, `google-services.json`, `.apk`, `.aab` are flagged (while `.env.example` passes), and synthetic PEM/AWS/GitHub/Google API/OAuth/Slack/Stripe/hardcoded-password patterns are ALL caught with **redacted** output (full sentinel MUST NOT appear in stdout/stderr!).
       4. `test_synthetic_fixture_rule_never_hides_real_looking_secret`: proves even on an audited test path, a token lacking synthetic markers STILL triggers failure, while a marked synthetic redaction fixture emits `NOTE` and passes non-strict (and fails under `--strict`).
       5. `test_workflow_lint_accepts_hardened_fixture`: valid workflow with `permissions: {}`, job `permissions: contents: read`, `persist-credentials: false`, `timeout-minutes: 15`, 40-hex pinned SHAs, and clean `needs:` passes with exit `0`.
-      6. `test_workflow_lint_rejects_security_violations`: separately breaks each rule (tab indent, duplicate job ID, `write-all`, missing top-level `permissions`, unpinned `@v4`, `@main` even with `--allow-unpinned-tags`, missing `persist-credentials: false`, `${{ github.event.pull_request.title }}` inside `run:`, hardcoded `ANDROID_KEYSTORE_PASSWORD: realvalue`, cyclic `needs:`, missing `needs:` target) and confirms every single violation fails with exit `1`.
+       6. `test_workflow_lint_rejects_security_violations`: separately breaks each rule (tab indent, duplicate job ID, `write-all`, missing top-level `permissions`, unpinned action tag, mutable branch ref even with `--allow-unpinned-tags`, missing `persist-credentials: false`, untrusted event interpolation inside `run:`, a hardcoded non-empty signing-password scalar, cyclic `needs:`, missing `needs:` target) and confirms every single violation fails with exit `1`.
     - Run `scripts/test_verify_release.py` AND run `scripts/verify-release.py scan-secrets` against the real repo (read-only) to inspect real repo status before Wave 2/3!
 
     AVOID: Calling `git init` or mutating the repository's `.git/` directory, or placing literal fake tokens in `test_verify_release.py`.

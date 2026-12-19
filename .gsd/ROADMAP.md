@@ -6,8 +6,8 @@ updated: 2026-12-19
 
 # Roadmap
 
-> **Current Phase:** 4 - Biometric Gate, Dark Screen & Logs (Code Verified 18/18; Hardware Pending) → Phase 5
-> **Status:** executing Phase 5 (CI/CD, Signing & Public Beta Deployment)
+> **Current Phase:** 5 - CI/CD, Signing & Public Beta Deployment
+> **Status:** Phase 5 plans 5.1 through 5.3 executed; Plan 5.4 has documented local results with release gates still open.
 > **Source Blueprint:** [android-mirroring-blueprint.md](../android-mirroring-blueprint.md)
 > **Git Workflow:** Every phase executes on its own feature branch off `main` and merges into `main` only after every Level Check passes.
 
@@ -138,11 +138,17 @@ updated: 2026-12-19
 ---
 
 ### Phase 5: CI/CD, Signing & Public Beta Deployment (Blueprint Level 5)
-**Status:** ⬜ Not Started
+**Status:** In Progress (CI/docs authored; local and remote verification gates open)
 **Branch:** `chore/level-5-release-pipeline` (tag: `v1.0.0-beta.1`)
 **Objective:** Add `.github/workflows/ci.yml` for automated test, lint, Android APK, and Tauri desktop installer builds on `v*` tags, generate `SHA-256` checksums, configure GitHub Secrets signing documentation, and write end-to-end Shizuku / Wireless Debugging first-run onboarding in `README.md`.
 **Depends on:** Phase 4
 **Requirements:** REQ-14, REQ-15, NFR-11
+
+**Plans:**
+- [x] Plan 5.1 (`1-PLAN.md`): Release verifier CLI and offline unit tests; final suite 7/7 passed.
+- [x] Plan 5.2 (`2-PLAN.md`): Release signing guide and end-to-end onboarding README.
+- [x] Plan 5.3 (`3-PLAN.md`): Hardened CI/release workflow; linter and consistency checks pass. Upstream action SHA lookup remains blocked by DNS.
+- [ ] Plan 5.4 (`4-PLAN.md`): Local verification and Level 5 checklist completed with open blockers documented; history scan, format checks, Android DEX, and remote release gates remain unverified.
 
 **Level 5 Check (Must-Haves):**
 - [ ] Tagging a release triggers GitHub Actions and outputs APK + desktop installers automatically.
@@ -161,7 +167,7 @@ updated: 2026-12-19
 | 2 | Level 2 — QUIC/TLS 1.3 Transport | `feat/level-2-quic-transport` | ✅ Code Verified (⏳ HW) | 5 | 5 |
 | 3 | Level 3 — BLE & Wi-Fi Direct | `feat/level-3-ble-wifidirect` | ✅ Code Verified (⏳ HW) | 5 | 5 |
 | 4 | Level 4 — Biometrics, Dark Screen & Logs | `feat/level-4-security-ux` | ✅ Code Verified (⏳ HW) | 5 | 5 |
-| 5 | Level 5 — CI/CD, Signing & Beta Release | `chore/level-5-release-pipeline` | ⬜ | — | — |
+| 5 | Level 5 - CI/CD, Signing & Beta Release | `chore/level-5-release-pipeline` | In progress | 4 | 3 |
 
 ---
 
@@ -174,4 +180,4 @@ updated: 2026-12-19
 | 2 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 3 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 4 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
-| 5 | — | — | — |
+| 5 | 2026-12-19 | - | In progress |

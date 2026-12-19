@@ -255,6 +255,7 @@ class TestSecretScanning(unittest.TestCase):
                         "KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}",
                         "KEY_PASSWORD=$env:ANDROID_KEY_PASSWORD",
                         "TAURI_SIGNING_PRIVATE_KEY=${TAURI_SIGNING_PRIVATE_KEY}",
+                        "".join(("APPLE", "_PASSWORD=${", "APPLE", "_PASSWORD:-}")),
                         "APPLE_PASSWORD=<placeholder>",
                         "WINDOWS_CERTIFICATE_PASSWORD=***",
                         "ANDROID_KEY_PASSWORD=YOUR_KEY_PASSWORD_HERE",

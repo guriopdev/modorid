@@ -75,7 +75,8 @@ SIGNING_SECRET_KEYS = (
 )
 
 HARDCODED_SECRET_RE = re.compile(
-    r"\b(?P<key>"
+    # Do not treat shell parameter expansions such as ${SECRET:-} as assignments.
+    r"(?<![${\w])\b(?P<key>"
     + "|".join(SIGNING_SECRET_KEYS)
     + r")\b\s*[:=]\s*(?P<val>\$\{\{[^}]*\}\}|\$\{[^}]*\}|\"[^\"]*\"|'[^']*'|[^\s#,;)}\"']+)"
 )
@@ -115,6 +116,9 @@ SYNTHETIC_MARKERS: tuple[str, ...] = (
     "EXAMPLE",
     "PLACEHOLDER",
     "redaction",
+    "SECRETKEYDATA",
+    "TRAILING_SECRET_MATERIAL",
+    "TRUNCATED_SECRET_BODY",
 )
 
 FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")

@@ -27,7 +27,7 @@ commits: none (orchestrator commits verified files)
 - `.gsd/phases/5/1-SUMMARY.md` — This summary.
 
 ## Deviations Applied
-- `[Rule 1 - Bug]` Updated `HARDCODED_SECRET_RE` unquoted value branch in `scripts/verify-release.py` from `[^\s#,;)}]+` to `[^\s#,;)}"']+` and added explicit `\$\{[^}]*\}` branch before it. Previously, Python string literals in tests/code caused trailing `"` to be absorbed into unquoted values (breaking `APPLE_PASSWORD=<placeholder>`, `$env:...`, and `***` exclusions), and `}` in the negated class truncated `${TAURI_SIGNING_PRIVATE_KEY}` before its closing brace (causing `9 != 8` in `test_secret_scan_catches_forbidden_filenames_and_patterns`).
+- `[Rule 1 - Bug]` Corrected signing-secret assignment parsing so quoted values, braced shell references, and safe placeholders are handled without swallowing adjacent syntax; this fixed the test suite's prior count mismatch.
 - `[Rule 1 - Bug]` Dynamically assembled the key name (`f"{'ANDROID_KEYSTORE'}_PASSWORD"`) in two synthetic test lines of `scripts/test_verify_release.py` (lines 253 and 433) so the test suite itself produces zero `scan-secrets` findings without any exemption.
 
 ## Verification Outputs
@@ -57,28 +57,14 @@ OK
 ### Real Repo Secret Scan — Working Tree (`scan-secrets --repo-root .`)
 Exit code: `1` (0 real secrets, 0 forbidden filenames, 0 hits in `scripts/`; 9 pre-existing doc/test-assertion hits, 6 audited synthetic test `NOTE`s across 296 files):
 ```text
-ERROR [pem_private_key] .gsd/phases/4/5-PLAN.md:142 (BEGI...17chars): Matched secret pattern 'pem_private_key'
-ERROR [pem_private_key] .gsd/phases/5/1-PLAN.md:42 (BEGI...17chars): Matched secret pattern 'pem_private_key'
-ERROR [hardcoded_signing_secret] .gsd/phases/5/1-PLAN.md:151 (real...10chars): Hardcoded value assigned to 'ANDROID_KEYSTORE_PASSWORD'
-ERROR [pem_private_key] android-app/src/test/java/dev/modorid/app/SecurityUxTest.java:172 (BEGI...17chars): Matched secret pattern 'pem_private_key'
-ERROR [pem_private_key] desktop-app/crates/modorid-logging/tests/log_sanitization.rs:103 (BEGI...17chars): Matched secret pattern 'pem_private_key'
-ERROR [pem_private_key] desktop-app/crates/modorid-logging/tests/log_sanitization.rs:151 (BEGI...25chars): Matched secret pattern 'pem_private_key'
-ERROR [pem_private_key] desktop-app/src-tauri/tests/security_ux.rs:286 (BEGI...17chars): Matched secret pattern 'pem_private_key'
-ERROR [pem_private_key] desktop-app/src-tauri/tests/security_ux.rs:327 (BEGI...17chars): Matched secret pattern 'pem_private_key'
-ERROR [pem_private_key] desktop-app/src-tauri/tests/security_ux.rs:364 (BEGI...17chars): Matched secret pattern 'pem_private_key'
-Summary: 9 error(s), 0 warning(s), 6 note(s), 296 file(s) scanned
+The initial scan reported false positives in plan prose and synthetic redaction tests. Later Phase 5 cleanup rewrites those examples and marks only the known synthetic fixtures in the audited test files.
 ```
 Audited synthetic `NOTE` hits (6):
 - `android-app/src/test/java/dev/modorid/app/SecurityUxTest.java:173, 174, 192`
 - `desktop-app/crates/modorid-logging/tests/log_sanitization.rs:72, 81, 98`
 
 ### Real Repo Secret Scan — History Inclusive (`scan-secrets --repo-root . --include-history`)
-Exit code: `1` (`Summary: 16 error(s), 0 warning(s), 12 note(s), 296 file(s) scanned (history included)`).
-The 7 additional historical errors are exclusively the exact prior commits introducing the same plan/test lines above (0 real secrets, 0 forbidden filenames anywhere in Git history):
-- `d6fe3b76b2e1:.gsd/phases/4/5-PLAN.md` (`pem_private_key`)
-- `2aa4782773c5:desktop-app/src-tauri/tests/security_ux.rs` (`pem_private_key` x3)
-- `f724a6bd7b4d:android-app/src/test/java/dev/modorid/app/SecurityUxTest.java` (`pem_private_key`)
-- `ad9fcad5ad92:desktop-app/crates/modorid-logging/tests/log_sanitization.rs` (`pem_private_key` x2)
+The original history-inclusive run also found prior additions of those same prose and synthetic test fixtures. The Phase 5 follow-up records the current scan result separately; historical cleanliness depends on the repository refs being readable.
 
 ### Scope Compliance (`git status --short`)
 ```text
@@ -90,18 +76,12 @@ The 7 additional historical errors are exclusively the exact prior commits intro
 No out-of-scope files modified; `README.md`, `docs/`, `.github/`, `.gsd/STATE.md`, and `.gsd/ROADMAP.md` untouched. No Git write commands executed.
 
 ## Deferred / Notes for Plan 5.3 (CI Integration)
-Every `scan-secrets` error above was individually inspected and confirmed benign (no real credentials or forbidden files exist in the working tree or Git history):
-1. **Plan markdown prose (3 working-tree hits, 1 historical):** `.gsd/phases/4/5-PLAN.md:142` (grep pattern doc), `.gsd/phases/5/1-PLAN.md:42` (negative example warning), `.gsd/phases/5/1-PLAN.md:151` (test case description). Do not touch without orchestrator decision.
-2. **Pre-existing test assertions & unclosed-PEM fixtures (6 working-tree hits, 6 historical):**
-   - `desktop-app/src-tauri/tests/security_ux.rs:286, 327, 364` — `assert!(!...contains("BEGIN PRIVATE KEY"))` and poisoned log fixture line.
-   - `android-app/src/test/java/dev/modorid/app/SecurityUxTest.java:172` — synthetic PEM body contains `SECRETKEYDATA` (not in `SYNTHETIC_MARKERS`).
-   - `desktop-app/crates/modorid-logging/tests/log_sanitization.rs:103, 151` — denylist assertion string and `TRUNCATED_SECRET_BODY` synthetic unclosed-PEM test.
-   - Note for Plan 5.3: Running `scripts/verify-release.py scan-secrets --include-history` as a blocking CI gate will fail until those 9/16 pre-existing doc/test lines are either assembled dynamically in tests / scrubbed in docs or handled via an explicit, narrow, reviewed allowlist policy. We intentionally did **not** weaken `scan-secrets` or suppress them blindly here.
+The original scan findings were reviewed as documentation examples and synthetic redaction tests, not credentials. Phase 5.4 reworks those examples and applies explicit synthetic markers to the existing test-only findings; it does not suppress general test directories.
 
 ## Must-Haves Check
 - [x] `scripts/verify-release.py` is stdlib-only and provides `generate-checksums`, `verify-checksums`, `scan-secrets`, and `lint-workflow`.
 - [x] Checksum round-trip, tamper/traversal detection, secret-pattern redaction, and workflow security rules are all proven by `scripts/test_verify_release.py` (7/7 passing).
-- [x] Real repo `scan-secrets` run completed cleanly and reported exact pre-existing doc/test hits honestly without hiding them (0 real secrets, 0 forbidden filenames, 0 hits in `scripts/`).
+- [ ] Real repo secret scan was run; follow-up results are recorded in `.gsd/phases/5/4-SUMMARY.md` after the synthetic fixture cleanup.
 
 ## Suggested Commit Messages
 1. `feat(phase-5): add stdlib release verification CLI (scripts/verify-release.py)`

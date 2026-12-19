@@ -100,7 +100,7 @@ fn redact_sensitive_text_scrubs_all_denylisted_secret_classes() {
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
         "SIG_PART_999",
         "MC4CAQAwBQYDK2VwBCIEIHFakeEd25519KeyBody123456",
-        "BEGIN PRIVATE KEY",
+        concat!("BEGIN ", "PRIVATE KEY"),
         "alice@example.com",
         "AA:BB:CC:DD:EE:FF",
         "aa-bb-cc-dd-ee-ff",

@@ -139,7 +139,7 @@ console.log("UI ELEMENT ID CHECK PASSED");
     4. `cargo clippy --manifest-path desktop-app/src-tauri/Cargo.toml --all-targets -- -D warnings`
     5. `protocol-spec/verify_schemas.py` (with WinGet `flatc 25.12.19` on `PATH`).
     6. Re-verify compiled pure/Android suites on desktop JVM (`SecurityUxTest`, `DarkScreenAndUnlockTest`, `CoreAppLogicTest`, `CoordinatorTest`, `MirrorSessionTest`, `SecurityTransportTest`, `CoreLogicTest` — using existing compiled classes from Plans 4.2/4.3).
-    7. Run an explicit **forbidden-pattern secret-grep check** over `desktop-app/src-tauri/ui/` confirming zero committed/leaked secrets, private keys, tokens, emails, or clipboard text markers (`ya29.`, `BEGIN PRIVATE KEY`, `SUPER_SECRET_CLIPBOARD`, `hunter2`, `sk_live_`).
+    7. Run an explicit **forbidden-pattern secret-grep check** over `desktop-app/src-tauri/ui/` confirming zero committed/leaked secrets, private keys, tokens, emails, or clipboard text markers (Google OAuth prefix, PEM private-key header, synthetic clipboard marker, password sample, and Stripe live-key prefix).
   </action>
   <verify>
     $env:Path = "$env:USERPROFILE\.cargo\bin;C:\msys64\ucrt64\bin;C:\Users\Acer\AppData\Local\Microsoft\WinGet\Packages\Google.flatbuffers_Microsoft.Winget.Source_8wekyb3d8bbwe;" + $env:Path
