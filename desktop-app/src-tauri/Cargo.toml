@@ -13,6 +13,7 @@ tauri-app = ["dep:tauri"]
 modorid-protocol = { path = "../crates/modorid-protocol" }
 modorid-transport = { path = "../crates/modorid-transport" }
 modorid-core = { path = "../crates/modorid-core" }
+modorid-discovery = { path = "../crates/modorid-discovery" }
 serde = { version = "1.0", features = ["derive"] }
 thiserror = "2.0"
 tauri = { version = "2", optional = true }
