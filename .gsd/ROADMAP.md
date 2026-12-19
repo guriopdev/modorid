@@ -6,8 +6,8 @@ updated: 2026-12-19
 
 # Roadmap
 
-> **Current Phase:** 0 - Protocol Spec & Design Docs (Verified)
-> **Status:** complete (ready to merge `feat/level-0-protocol-spec` → `main` and plan Phase 1)
+> **Current Phase:** 1 - Core Mirroring MVP (Code Verified 11/11; Hardware Pending) → Planning Phase 2
+> **Status:** executing Phases 1–5 sequentially (automated/code verification complete; hardware gates tracked openly)
 > **Source Blueprint:** [android-mirroring-blueprint.md](../android-mirroring-blueprint.md)
 > **Git Workflow:** Every phase executes on its own feature branch off `main` and merges into `main` only after every Level Check passes.
 
@@ -46,17 +46,27 @@ updated: 2026-12-19
 ---
 
 ### Phase 1: Core Mirroring MVP — USB / Local LAN (Blueprint Level 1)
-**Status:** ⬜ Not Started
-**Branch:** `feat/level-1-core-mvp` (tag: `v0.1.0-level1`)
+**Status:** ✅ Code Complete & Verified (11/11 automated; ⏳ Hardware gates in `docs/LEVEL1_CHECKLIST.md`)
+**Branch:** `feat/level-1-core-mvp` (tag: `v0.1.0-level1-code`)
 **Objective:** Build `mirror-helper/` (Shizuku + ADB fallback, `SurfaceControl` virtual display → hardware `MediaCodec` H.264 CBR/zero-B-frame/low-latency, `InputManager` injection) and `desktop-app/` (Tauri + Rust, `ffmpeg-next`, `wgpu`, 1-frame GPU decode queue, mouse/drag/scroll/keyboard capture).
 **Depends on:** Phase 0
 **Requirements:** REQ-05, REQ-06, NFR-02, NFR-03
 
 **Level 1 Check (Must-Haves):**
-- [ ] Sustained 1080p @ 60 fps runs for 10+ minutes without crashes or memory leaks.
-- [ ] Glass-to-glass latency < 50 ms over USB and < 80 ms over 5 GHz LAN.
-- [ ] Clicks, scrolling, typing, and drag gestures register accurately at every screen edge.
-- [ ] Phone disconnects cleanly when the desktop window closes.
+- [ ] Sustained 1080p @ 60 fps runs for 10+ minutes without crashes or memory leaks. *(synthetic 6,000-frame queue soak verified; physical handset soak pending)*
+- [ ] Glass-to-glass latency < 50 ms over USB and < 80 ms over 5 GHz LAN. *(pending physical handset)*
+- [ ] Clicks, scrolling, typing, and drag gestures register accurately at every screen edge. *(unit/math verified; physical Pointer Location check pending)*
+- [ ] Phone disconnects cleanly when the desktop window closes. *(loopback clean disconnect verified; physical check pending)*
+
+**Plans:**
+- [x] Plan 1.1 (`1-PLAN.md`, wave 1, 3 tasks): Wire framing spec, `.gitignore`, `desktop-app/` workspace, `modorid-protocol` (`a0c9eb2`)
+- [x] Plan 1.2 (`2-PLAN.md`, wave 1, 3 tasks): `mirror-helper/` Gradle + core Java (`09c0dcd`)
+- [x] Plan 1.3 (`3-PLAN.md`, wave 2, 3 tasks): `modorid-core` + `naga` NV12 shader (`a1ef16d`)
+- [x] Plan 1.4 (`4-PLAN.md`, wave 2, 3 tasks): `modorid-transport` + loopback TCP + `adb forward` (`fbae034`)
+- [x] Plan 1.5 (`5-PLAN.md`, wave 2, 2 tasks): `mirror-helper/` `WireFraming` & `ProtocolCodec` (`4bcb05c`)
+- [x] Plan 1.6 (`6-PLAN.md`, wave 3, 3 tasks): `mirror-helper/` Android capture/encoder/injector/Shizuku + DEX (`04bf26d`)
+- [x] Plan 1.7 (`7-PLAN.md`, wave 3, 3 tasks): `modorid-desktop` CLI + soak test + `docs/LEVEL1_CHECKLIST.md` (`610701e`)
+- [x] Plan 1.8 (`8-PLAN.md`, wave 3, 2 tasks): `desktop-app/src-tauri/` strict-CSP Tauri v2 shell (`a25a877`)
 
 ---
 
@@ -126,7 +136,7 @@ updated: 2026-12-19
 | Phase | Blueprint Level | Branch | Status | Plans | Complete |
 |-------|-----------------|--------|--------|-------|----------|
 | 0 | Level 0 — Protocol Spec & Docs | `feat/level-0-protocol-spec` | ✅ Verified | 3 | 3 |
-| 1 | Level 1 — Core Mirroring MVP | `feat/level-1-core-mvp` | ⬜ | — | — |
+| 1 | Level 1 — Core Mirroring MVP | `feat/level-1-core-mvp` | ✅ Code Verified (⏳ HW) | 8 | 8 |
 | 2 | Level 2 — QUIC/TLS 1.3 Transport | `feat/level-2-quic-transport` | ⬜ | — | — |
 | 3 | Level 3 — BLE & Wi-Fi Direct | `feat/level-3-ble-wifidirect` | ⬜ | — | — |
 | 4 | Level 4 — Biometrics, Dark Screen & Logs | `feat/level-4-security-ux` | ⬜ | — | — |
@@ -139,7 +149,7 @@ updated: 2026-12-19
 | Phase | Started | Completed | Duration |
 |-------|---------|-----------|----------|
 | 0 | 2026-12-19 | 2026-12-19 | < 1 session |
-| 1 | — | — | — |
+| 1 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 2 | — | — | — |
 | 3 | — | — | — |
 | 4 | — | — | — |

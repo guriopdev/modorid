@@ -19,8 +19,8 @@ Requirements derived from [SPEC.md](SPEC.md) and [android-mirroring-blueprint.md
 | REQ-02 | FlatBuffers schemas (`Handshake`, `VideoFrame`, `InputEvent`, `Heartbeat`) in `protocol-spec/{video,input,control}.fbs` compile cleanly with zero warnings | Blueprint Level 0 | 0 | Complete |
 | REQ-03 | `docs/THREAT_MODEL.md` documents assumptions, key rotation, stolen-device, MITM, and BLE tracking mitigations | Blueprint Level 0 | 0 | Complete |
 | REQ-04 | `docs/CHIPSET_MATRIX.md` template created with `Device`, `SoC / Wi-Fi Chip`, `Android Ver`, `STA+P2P Works?`, `MediaCodec Latency` columns | Blueprint Level 0 | 0 | Complete |
-| REQ-05 | `mirror-helper/` integrates Shizuku API (with ADB dev fallback), captures screen via `SurfaceControl` into hardware `MediaCodec` (H.264, CBR, zero B-frames, low-latency), and injects touch/key events via `InputManager` | Blueprint Level 1 | 1 | Pending |
-| REQ-06 | `desktop-app/` scaffolds Tauri + Rust receiver (`ffmpeg-next`, `wgpu`), decodes H.264 on GPU with a 1-frame queue, and sends mouse/drag/scroll/keyboard events | Blueprint Level 1 | 1 | Pending |
+| REQ-05 | `mirror-helper/` integrates Shizuku API (with ADB dev fallback), captures screen via `SurfaceControl` into hardware `MediaCodec` (H.264, CBR, zero B-frames, low-latency), and injects touch/key events via `InputManager` | Blueprint Level 1 | 1 | Complete (Code; ⏳ HW) |
+| REQ-06 | `desktop-app/` scaffolds Tauri + Rust receiver (`ffmpeg-next`, `wgpu`), decodes H.264 on GPU with a 1-frame queue, and sends mouse/drag/scroll/keyboard events | Blueprint Level 1 | 1 | Complete (Code; ⏳ HW/FFmpeg) |
 | REQ-07 | Shared transport core uses `quinn` + `rustls` (TLS 1.3): Lane A unreliable QUIC datagrams for video (drop stale + IDR request on loss), Lane B reliable stream for input + heartbeat | Blueprint Level 2 | 2 | Pending |
 | REQ-08 | Pinned Ed25519/X25519 public-key verification rejects untrusted peers immediately; 2-second heartbeat timeout triggers clean disconnect and ephemeral key zeroing | Blueprint Level 2 | 2 | Pending |
 | REQ-09 | `android-app/` implements Google Sign-In via Credential Manager (OAuth 2.0 token only), BLE rotating truncated-hash beacon (`BluetoothLeAdvertiser`), channel-matched Wi-Fi Direct (`WifiP2pManager` + `setGroupOperatingFrequency`), and automatic LAN fallback | Blueprint Level 3 | 3 | Pending |
@@ -72,7 +72,7 @@ Requirements derived from [SPEC.md](SPEC.md) and [android-mirroring-blueprint.md
 | REQ-02, NFR-01 | 0.2 | `flatc` compile + serialized size assertion (< 64 B) | Complete |
 | REQ-03 | 0.3 | Threat model completeness review | Complete |
 | REQ-04 | 0.3 | Chipset matrix schema verification | Complete |
-| REQ-05, REQ-06, NFR-02, NFR-03 | Phase 1 (TBD) | 10-min 1080p60 soak + latency + edge input test | Pending |
+| REQ-05, REQ-06, NFR-02, NFR-03 | 1.1–1.8 | 49 Rust + 8 Tauri + 132 Java tests, clippy, DEX verified; HW soak/latency open in `docs/LEVEL1_CHECKLIST.md` | Code Verified (⏳ HW) |
 | REQ-07, REQ-08, NFR-04, NFR-05, NFR-06 | Phase 2 (TBD) | Wireshark capture + 5% loss sim + untrusted key + disconnect timer | Pending |
 | REQ-09, REQ-10, NFR-07, NFR-08 | Phase 3 (TBD) | BLE <= 3 s detect + sniffer audit + STA+P2P + fallback + 2 chipsets | Pending |
 | REQ-11, REQ-12, REQ-13, NFR-09, NFR-10 | Phase 4 (TBD) | Biometric cancel + dark screen restore + log grep + lint/clippy | Pending |
