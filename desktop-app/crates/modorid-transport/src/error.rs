@@ -22,4 +22,24 @@ pub enum TransportError {
     InvalidAdbSerial(String),
     #[error("adb command failed: {0}")]
     AdbFailed(String),
+    #[error("untrusted peer rejected: {0}")]
+    UntrustedPeer(String),
+    #[error("revoked peer rejected")]
+    RevokedPeer,
+    #[error("invalid peer certificate: {0}")]
+    InvalidCertificate(String),
+    #[error("protocol version mismatch: expected {expected}, got {actual}")]
+    ProtocolMismatch { expected: u16, actual: u16 },
+    #[error("handshake failed: {0}")]
+    HandshakeFailed(String),
+    #[error("replay detected")]
+    ReplayDetected,
+    #[error("heartbeat timeout")]
+    HeartbeatTimeout,
+    #[error("datagram error: {0}")]
+    DatagramError(String),
+    #[error("key vault error: {0}")]
+    KeyVault(String),
+    #[error("peer pin set is empty; refusing unauthenticated TLS 1.3 connection")]
+    EmptyPinSet,
 }

@@ -5,7 +5,17 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+getrandom.workspace = true
+hkdf.workspace = true
 modorid-protocol = { path = "../modorid-protocol" }
+quinn.workspace = true
+rcgen.workspace = true
+ring.workspace = true
+rustls.workspace = true
+sha2.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+x25519-dalek.workspace = true
+zeroize.workspace = true
