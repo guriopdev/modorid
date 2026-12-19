@@ -1,0 +1,708 @@
+name: Modorid CI & Release Pipeline
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  protocol-spec:
+    name: Protocol Spec & FlatBuffers Schemas
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install flatc v25.12.19
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLATC_VERSION="25.12.19"
+          FLATC_URL="https://github.com/google/flatbuffers/releases/download/v${FLATC_VERSION}/Linux.flatc.binary.g++-13.zip"
+          FLATC_DIR="$RUNNER_TEMP/flatc-${FLATC_VERSION}"
+          mkdir -p "$FLATC_DIR"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            -o "$RUNNER_TEMP/flatc-${FLATC_VERSION}.zip" "$FLATC_URL"
+          unzip -q "$RUNNER_TEMP/flatc-${FLATC_VERSION}.zip" -d "$FLATC_DIR"
+          rm -f "$RUNNER_TEMP/flatc-${FLATC_VERSION}.zip"
+          FLATC_BIN="$(find "$FLATC_DIR" -type f -name flatc | head -n 1)"
+          if [[ -z "$FLATC_BIN" ]]; then
+            echo "::error::flatc binary not found inside ${FLATC_URL}"
+            exit 1
+          fi
+          chmod +x "$FLATC_BIN"
+          VERSION_OUT="$("$FLATC_BIN" --version)"
+          echo "$VERSION_OUT"
+          if [[ "$VERSION_OUT" != *"${FLATC_VERSION}"* ]]; then
+            echo "::error::Expected flatc ${FLATC_VERSION}, got: ${VERSION_OUT}"
+            exit 1
+          fi
+          echo "$(dirname "$FLATC_BIN")" >> "$GITHUB_PATH"
+
+      - name: Verify FlatBuffers schemas and wire constraints
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 protocol-spec/verify_schemas.py
+
+  secret-and-workflow-audit:
+    name: Secret Scan, Unit Tests & Workflow Audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Run verify-release CLI unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v scripts/test_verify_release.py
+
+      - name: Lint workflow security policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-release.py lint-workflow .github/workflows/ci.yml
+
+      - name: Scan working tree and Git history for secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-release.py scan-secrets --repo-root . --include-history
+
+  rust-workspace:
+    name: Rust Desktop Workspace
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --manifest-path desktop-app/Cargo.toml --all -- --check
+
+      - name: Run workspace unit and integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path desktop-app/Cargo.toml --workspace
+
+      - name: Run clippy with warnings denied
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --manifest-path desktop-app/Cargo.toml --workspace --all-targets -- -D warnings
+
+  rust-tauri:
+    name: Rust Tauri Bridge & Strict CSP UI
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+
+      - name: Check Tauri crate formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --manifest-path desktop-app/src-tauri/Cargo.toml --all -- --check
+
+      - name: Run Tauri bridge tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path desktop-app/src-tauri/Cargo.toml
+
+      - name: Run clippy on Tauri bridge with warnings denied
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --manifest-path desktop-app/src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Check UI syntax and strict CSP parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check desktop-app/src-tauri/ui/app.js
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+
+          conf = json.loads(pathlib.Path("desktop-app/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+          conf_csp = conf["app"]["security"]["csp"].strip()
+
+          html = pathlib.Path("desktop-app/src-tauri/ui/index.html").read_text(encoding="utf-8")
+          meta_match = re.search(
+              r'http-equiv="Content-Security-Policy"\s+content="([^"]+)"',
+              html,
+          )
+          assert meta_match is not None, "Missing CSP meta tag in desktop-app/src-tauri/ui/index.html"
+          html_csp = meta_match.group(1).strip()
+          assert conf_csp == html_csp, f"CSP mismatch: tauri.conf.json={conf_csp!r} vs index.html={html_csp!r}"
+
+          for required in ("default-src 'self'", "script-src 'self'", "style-src 'self'"):
+              assert required in conf_csp, f"Missing required CSP directive: {required}"
+          for forbidden in ("'unsafe-inline'", "'unsafe-eval'"):
+              assert forbidden not in conf_csp, f"Forbidden CSP directive present: {forbidden}"
+
+          inline_html = re.findall(r"\bon[a-z]+\s*=|<script(?![^>]*\bsrc=)|<style\b", html, flags=re.IGNORECASE)
+          assert not inline_html, f"Inline script/style/handler found in index.html: {inline_html}"
+
+          js = pathlib.Path("desktop-app/src-tauri/ui/app.js").read_text(encoding="utf-8")
+          unsafe_sinks = re.findall(
+              r"\b(?:innerHTML|outerHTML|document\.write|insertAdjacentHTML|eval)\b|\bnew\s+Function\b|setAttribute\(\s*['\"]on",
+              js,
+          )
+          assert not unsafe_sinks, f"Unsafe DOM/JS sink found in app.js: {unsafe_sinks}"
+
+          print(f"UI_CSP_OK policy={conf_csp}")
+          PY
+
+  android-jvm-and-dex:
+    name: Android & Helper JVM Tests + DEX Packaging
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Temurin JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK platform 34 and build-tools 36.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ -z "$SDK_ROOT" ]]; then
+            echo "::error::ANDROID_SDK_ROOT / ANDROID_HOME is not set on runner"
+            exit 1
+          fi
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1 || true)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "::error::sdkmanager not found under ${SDK_ROOT}/cmdline-tools"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-34" "build-tools;36.0.0" > /dev/null
+          test -f "$SDK_ROOT/platforms/android-34/android.jar"
+          test -x "$SDK_ROOT/build-tools/36.0.0/d8"
+          echo "MODORID_ANDROID_SDK=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Fetch flatc v25.2.10 and flatbuffers-java-25.2.10.jar
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLATC_JAVA_VERSION="25.2.10"
+          FLATC_URL="https://github.com/google/flatbuffers/releases/download/v${FLATC_JAVA_VERSION}/Linux.flatc.binary.g++-13.zip"
+          FB_JAR_URL="https://repo1.maven.org/maven2/com/google/flatbuffers/flatbuffers-java/${FLATC_JAVA_VERSION}/flatbuffers-java-${FLATC_JAVA_VERSION}.jar"
+          FLATC_DIR="$RUNNER_TEMP/flatc-${FLATC_JAVA_VERSION}"
+          FB_JAR="$RUNNER_TEMP/flatbuffers-java-${FLATC_JAVA_VERSION}.jar"
+          mkdir -p "$FLATC_DIR"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            -o "$RUNNER_TEMP/flatc-${FLATC_JAVA_VERSION}.zip" "$FLATC_URL"
+          unzip -q "$RUNNER_TEMP/flatc-${FLATC_JAVA_VERSION}.zip" -d "$FLATC_DIR"
+          rm -f "$RUNNER_TEMP/flatc-${FLATC_JAVA_VERSION}.zip"
+          FLATC_BIN="$(find "$FLATC_DIR" -type f -name flatc | head -n 1)"
+          if [[ -z "$FLATC_BIN" ]]; then
+            echo "::error::flatc binary not found inside ${FLATC_URL}"
+            exit 1
+          fi
+          chmod +x "$FLATC_BIN"
+          VERSION_OUT="$("$FLATC_BIN" --version)"
+          echo "$VERSION_OUT"
+          if [[ "$VERSION_OUT" != *"${FLATC_JAVA_VERSION}"* ]]; then
+            echo "::error::Expected flatc ${FLATC_JAVA_VERSION}, got: ${VERSION_OUT}"
+            exit 1
+          fi
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            -o "$FB_JAR" "$FB_JAR_URL"
+          echo "MODORID_FLATC_JAVA=$FLATC_BIN" >> "$GITHUB_ENV"
+          echo "MODORID_FB_JAR=$FB_JAR" >> "$GITHUB_ENV"
+
+      - name: Compile, test, deduplicate, and DEX-package mirror-helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_JAR="$MODORID_ANDROID_SDK/platforms/android-34/android.jar"
+          D8_BIN="$MODORID_ANDROID_SDK/build-tools/36.0.0/d8"
+          GEN_DIR="$RUNNER_TEMP/modorid-fb-java"
+          rm -rf "$GEN_DIR" mirror-helper/build/classes mirror-helper/build/mirror-helper-jvm.jar mirror-helper/build/mirror-helper.jar
+          mkdir -p "$GEN_DIR" \
+            mirror-helper/build/classes/wire \
+            mirror-helper/build/classes/main \
+            mirror-helper/build/classes/android \
+            mirror-helper/build/classes/test
+
+          "$MODORID_FLATC_JAVA" --java -o "$GEN_DIR" \
+            protocol-spec/video.fbs \
+            protocol-spec/input.fbs \
+            protocol-spec/control.fbs
+
+          mapfile -t WIRE_SRCS < <(find "$GEN_DIR" -type f -name '*.java' | sort)
+          javac --release 17 -Xlint:all -Werror -cp "$MODORID_FB_JAR" \
+            -d mirror-helper/build/classes/wire "${WIRE_SRCS[@]}"
+
+          ANDROID_HELPER_SRCS=(
+            "mirror-helper/src/main/java/dev/modorid/helper/InputManagerInjector.java"
+            "mirror-helper/src/main/java/dev/modorid/helper/MediaCodecVideoEncoder.java"
+            "mirror-helper/src/main/java/dev/modorid/helper/ShizukuUserService.java"
+            "mirror-helper/src/main/java/dev/modorid/helper/SurfaceControlCapture.java"
+            "mirror-helper/src/main/java/dev/modorid/helper/SurfaceControlDisplayController.java"
+          )
+
+          mapfile -t PURE_HELPER_SRCS < <(
+            find mirror-helper/src/main/java/dev/modorid/helper -maxdepth 1 -type f -name '*.java' | sort | \
+              grep -Ev '/(InputManagerInjector|MediaCodecVideoEncoder|ShizukuUserService|SurfaceControlCapture|SurfaceControlDisplayController)\.java$'
+          )
+          javac --release 17 -Xlint:all -Werror \
+            -cp "mirror-helper/build/classes/wire:$MODORID_FB_JAR" \
+            -d mirror-helper/build/classes/main "${PURE_HELPER_SRCS[@]}"
+
+          javac --release 17 -Xlint:all -Werror \
+            -cp "$ANDROID_JAR:mirror-helper/build/classes/wire:mirror-helper/build/classes/main:$MODORID_FB_JAR" \
+            -d mirror-helper/build/classes/android "${ANDROID_HELPER_SRCS[@]}"
+
+          mapfile -t HELPER_TEST_SRCS < <(find mirror-helper/src/test/java/dev/modorid/helper -maxdepth 1 -type f -name '*.java' | sort)
+          javac --release 17 -Xlint:all -Werror \
+            -cp "mirror-helper/build/classes/wire:mirror-helper/build/classes/main:mirror-helper/build/classes/android:$MODORID_FB_JAR" \
+            -d mirror-helper/build/classes/test "${HELPER_TEST_SRCS[@]}"
+
+          TEST_CP="mirror-helper/build/classes/wire:mirror-helper/build/classes/main:mirror-helper/build/classes/android:mirror-helper/build/classes/test:$MODORID_FB_JAR"
+          for cls in CoreLogicTest WireFramingTest MirrorSessionTest SecurityTransportTest DarkScreenAndUnlockTest; do
+            java -cp "$TEST_CP" "dev.modorid.helper.${cls}"
+          done
+
+          python3 - <<'PY'
+          import pathlib
+
+          dirs = [
+              pathlib.Path("mirror-helper/build/classes/wire"),
+              pathlib.Path("mirror-helper/build/classes/main"),
+              pathlib.Path("mirror-helper/build/classes/android"),
+          ]
+          seen = {}
+          dups = []
+          for d in dirs:
+              for f in sorted(d.rglob("*.class")):
+                  rel = f.relative_to(d).as_posix()
+                  if rel in seen:
+                      dups.append(f"{rel} ({seen[rel]} vs {d})")
+                  else:
+                      seen[rel] = str(d)
+          assert not dups, f"Duplicate .class entries found: {dups}"
+          print(f"No duplicate .class entries ({len(seen)} unique classes)")
+          PY
+
+          jar cf mirror-helper/build/mirror-helper-jvm.jar \
+            -C mirror-helper/build/classes/wire . \
+            -C mirror-helper/build/classes/main . \
+            -C mirror-helper/build/classes/android .
+          "$D8_BIN" --min-api 26 --lib "$ANDROID_JAR" \
+            --output mirror-helper/build/mirror-helper.jar \
+            mirror-helper/build/mirror-helper-jvm.jar "$MODORID_FB_JAR"
+          jar tf mirror-helper/build/mirror-helper.jar | grep -q '^classes\.dex$'
+
+      - name: Compile, test, and DEX-package android-app
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_JAR="$MODORID_ANDROID_SDK/platforms/android-34/android.jar"
+          D8_BIN="$MODORID_ANDROID_SDK/build-tools/36.0.0/d8"
+          rm -rf android-app/build/classes-core android-app/build/classes-android android-app/build/classes-test \
+            android-app/build/android-app-jvm.jar android-app/build/android-app.jar
+          mkdir -p android-app/build/classes-core android-app/build/classes-android android-app/build/classes-test
+
+          mapfile -t CORE_APP_SRCS < <(find android-app/src/main/java/dev/modorid/app -maxdepth 1 -type f -name '*.java' | sort)
+          javac --release 17 -Xlint:all -Werror -cp android-app/build/classes-core \
+            -d android-app/build/classes-core "${CORE_APP_SRCS[@]}"
+
+          mapfile -t ANDROID_APP_SRCS < <(find android-app/src/main/java/dev/modorid/app/android -maxdepth 1 -type f -name '*.java' | sort)
+          javac --release 17 -Xlint:all -Werror \
+            -cp "$ANDROID_JAR:android-app/build/classes-core" \
+            -d android-app/build/classes-android "${ANDROID_APP_SRCS[@]}"
+
+          mapfile -t APP_TEST_SRCS < <(find android-app/src/test/java/dev/modorid/app -maxdepth 1 -type f -name '*.java' | sort)
+          javac --release 17 -Xlint:all -Werror \
+            -cp "android-app/build/classes-core:android-app/build/classes-android" \
+            -d android-app/build/classes-test "${APP_TEST_SRCS[@]}"
+
+          APP_TEST_CP="android-app/build/classes-core:android-app/build/classes-android:android-app/build/classes-test"
+          for cls in CoreAppLogicTest CoordinatorTest SecurityUxTest; do
+            java -cp "$APP_TEST_CP" "dev.modorid.app.${cls}"
+          done
+
+          jar cf android-app/build/android-app-jvm.jar \
+            -C android-app/build/classes-core . \
+            -C android-app/build/classes-android .
+          "$D8_BIN" --min-api 26 --lib "$ANDROID_JAR" \
+            --output android-app/build/android-app.jar \
+            android-app/build/android-app-jvm.jar
+          jar tf android-app/build/android-app.jar | grep -q '^classes\.dex$'
+
+      - name: Run Gradle test and lint when wrapper is provisioned
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -x android-app/gradlew && -x mirror-helper/gradlew ]]; then
+            (cd mirror-helper && ./gradlew --no-daemon test lint)
+            (cd android-app && ./gradlew --no-daemon test lint)
+          else
+            echo "::notice::Gradle wrappers (android-app/gradlew, mirror-helper/gradlew) are not yet committed; JVM + d8 DEX gates ran above. See docs/RELEASE_SIGNING.md section 5."
+          fi
+
+      - name: Upload DEX helper artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-dex-helpers
+          path: |
+            mirror-helper/build/mirror-helper.jar
+            android-app/build/android-app.jar
+          if-no-files-found: error
+          retention-days: 14
+
+  release-android:
+    name: Build & Sign Android Release APK
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - protocol-spec
+      - secret-and-workflow-audit
+      - rust-workspace
+      - rust-tauri
+      - android-jvm-and-dex
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Temurin JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Verify Android signing secrets and Gradle wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f android-app/gradlew ]]; then
+            echo "::error::android-app/gradlew is not committed yet; cannot produce a signed release APK on a v* tag. See docs/RELEASE_SIGNING.md."
+            exit 1
+          fi
+          chmod +x android-app/gradlew
+          missing=0
+          for var_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!var_name:-}" ]]; then
+              echo "::error::Required GitHub Secret '${var_name}' is not configured. See docs/RELEASE_SIGNING.md."
+              missing=1
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+
+      - name: Decode keystore, build signed APK, and verify signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ -z "$SDK_ROOT" ]]; then
+            echo "::error::ANDROID_SDK_ROOT / ANDROID_HOME is not set on runner"
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+
+          export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+          (cd android-app && ./gradlew --no-daemon assembleRelease)
+
+          mkdir -p release-android-out
+          mapfile -t APKS < <(find android-app/build/outputs/apk/release -type f -name '*.apk' | sort)
+          if [[ "${#APKS[@]}" -eq 0 ]]; then
+            echo "::error::No release APK produced under android-app/build/outputs/apk/release"
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1 || true)"
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "::error::apksigner not found under ${SDK_ROOT}/build-tools"
+            exit 1
+          fi
+
+          for apk in "${APKS[@]}"; do
+            "$APKSIGNER" verify --verbose "$apk"
+            cp "$apk" release-android-out/
+          done
+
+      - name: Upload signed Android APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-android-apk
+          path: release-android-out/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Wipe decoded keystore from runner temp
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore"
+
+  release-desktop:
+    name: Build Desktop Installers (${{ matrix.os }})
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - protocol-spec
+      - secret-and-workflow-audit
+      - rust-workspace
+      - rust-tauri
+      - android-jvm-and-dex
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-latest
+          - macos-latest
+          - ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    environment: release
+    permissions:
+      contents: read
+    timeout-minutes: 40
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Linux Tauri and BlueZ dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libdbus-1-dev \
+            pkg-config
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+
+      - name: Verify Tauri bundler prerequisites and signing secret consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f desktop-app/src-tauri/build.rs || ! -d desktop-app/src-tauri/icons ]]; then
+            echo "::error::Tauri bundler prerequisites missing (expected desktop-app/src-tauri/build.rs and desktop-app/src-tauri/icons/). Refusing to upload empty stub installers. See docs/RELEASE_SIGNING.md."
+            exit 1
+          fi
+          if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" && -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set without TAURI_SIGNING_PRIVATE_KEY. See docs/RELEASE_SIGNING.md."
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" == "Windows" && -n "${WINDOWS_CERTIFICATE:-}" && -z "${WINDOWS_CERTIFICATE_PASSWORD:-}" ]]; then
+            echo "::error::WINDOWS_CERTIFICATE is set without WINDOWS_CERTIFICATE_PASSWORD. See docs/RELEASE_SIGNING.md."
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" == "macOS" && -n "${APPLE_CERTIFICATE:-}" && ( -z "${APPLE_CERTIFICATE_PASSWORD:-}" || -z "${APPLE_SIGNING_IDENTITY:-}" ) ]]; then
+            echo "::error::APPLE_CERTIFICATE requires APPLE_CERTIFICATE_PASSWORD and APPLE_SIGNING_IDENTITY. See docs/RELEASE_SIGNING.md."
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" == "macOS" && -n "${APPLE_ID:-}" && ( -z "${APPLE_PASSWORD:-}" || -z "${APPLE_TEAM_ID:-}" ) ]]; then
+            echo "::error::APPLE_ID requires APPLE_PASSWORD and APPLE_TEAM_ID for notarization. See docs/RELEASE_SIGNING.md."
+            exit 1
+          fi
+          if ! command -v cargo-tauri >/dev/null 2>&1; then
+            echo "::error::cargo-tauri CLI is not installed on runner; provision a pinned tauri-cli version before building release bundles. See docs/RELEASE_SIGNING.md."
+            exit 1
+          fi
+
+      - name: Build Tauri desktop bundle and collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ "$RUNNER_OS" == "Windows" && -n "${WINDOWS_CERTIFICATE:-}" ]]; then
+            printf '%s' "$WINDOWS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/windows-cert.pfx"
+            export WINDOWS_CERTIFICATE_PATH="$RUNNER_TEMP/windows-cert.pfx"
+          fi
+          if [[ "$RUNNER_OS" == "macOS" && -n "${APPLE_CERTIFICATE:-}" ]]; then
+            printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/apple-cert.p12"
+            export APPLE_CERTIFICATE_PATH="$RUNNER_TEMP/apple-cert.p12"
+          fi
+
+          (cd desktop-app/src-tauri && cargo tauri build --features tauri-app)
+
+          mkdir -p release-desktop-out
+          BUNDLE_DIR="desktop-app/src-tauri/target/release/bundle"
+          if [[ ! -d "$BUNDLE_DIR" ]]; then
+            echo "::error::Expected Tauri bundle output directory missing: ${BUNDLE_DIR}"
+            exit 1
+          fi
+          find "$BUNDLE_DIR" -type f \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} release-desktop-out/ \;
+          if [[ -z "$(ls -A release-desktop-out)" ]]; then
+            echo "::error::No platform installers found in ${BUNDLE_DIR}"
+            exit 1
+          fi
+
+      - name: Upload desktop installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-installers-${{ matrix.os }}
+          path: release-desktop-out/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Wipe decoded desktop certificates from runner temp
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/windows-cert.pfx" "$RUNNER_TEMP/apple-cert.p12"
+
+  release-publish:
+    name: Generate Checksums & Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - android-jvm-and-dex
+      - release-android
+      - release-desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate and strictly verify SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist
+          python3 scripts/verify-release.py generate-checksums dist --output dist/SHA256SUMS.txt
+          python3 scripts/verify-release.py verify-checksums dist --manifest dist/SHA256SUMS.txt --strict
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
