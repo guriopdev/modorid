@@ -1,0 +1,9 @@
+[package]
+name = "modorid-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flatbuffers.workspace = true
+thiserror.workspace = true
