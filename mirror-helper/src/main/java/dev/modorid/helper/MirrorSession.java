@@ -41,6 +41,8 @@ public final class MirrorSession {
     private final byte[] nonce;
     private final HeartbeatWatchdog heartbeatWatchdog;
     private final EphemeralKeyMaterial ephemeralKeyMaterial;
+    private final DarkScreenController darkScreenController;
+    private final PhysicalUnlockGuard physicalUnlockGuard;
     private final long sessionStartNanos = System.nanoTime();
 
     private final SessionState state = new SessionState();
@@ -116,14 +118,56 @@ public final class MirrorSession {
             byte[] nonce,
             HeartbeatWatchdog heartbeatWatchdog,
             EphemeralKeyMaterial ephemeralKeyMaterial) {
+        this(
+                inputStream,
+                outputStream,
+                encoderConfig,
+                videoSource,
+                inputInjector,
+                displayController,
+                rotatingBleHash,
+                ephemeralPublicKey,
+                keyIdFingerprint,
+                nonce,
+                heartbeatWatchdog,
+                ephemeralKeyMaterial,
+                null,
+                true);
+    }
+
+    /**
+     * Extended session constructor adding optional {@link DarkScreenController} (guaranteed
+     * idempotent display restore on every teardown path) and configurable abort-on-physical-unlock
+     * policy enforced through {@link PhysicalUnlockGuard}.
+     *
+     * <p>When {@code darkScreenController} is non-null, it supersedes {@code displayController} as
+     * the effective display controller so restore semantics are always funneled through it.
+     */
+    public MirrorSession(
+            InputStream inputStream,
+            OutputStream outputStream,
+            EncoderConfig encoderConfig,
+            HelperContracts.VideoSource videoSource,
+            HelperContracts.InputInjector inputInjector,
+            HelperContracts.DisplayController displayController,
+            byte[] rotatingBleHash,
+            byte[] ephemeralPublicKey,
+            byte[] keyIdFingerprint,
+            byte[] nonce,
+            HeartbeatWatchdog heartbeatWatchdog,
+            EphemeralKeyMaterial ephemeralKeyMaterial,
+            DarkScreenController darkScreenController,
+            boolean abortOnPhysicalUnlock) {
         this.inputStream = Objects.requireNonNull(inputStream, "inputStream");
         this.outputStream = Objects.requireNonNull(outputStream, "outputStream");
         this.encoderConfig = Objects.requireNonNull(encoderConfig, "encoderConfig");
         this.encoderConfig.validate();
         this.videoSource = Objects.requireNonNull(videoSource, "videoSource");
         this.inputInjector = Objects.requireNonNull(inputInjector, "inputInjector");
-        this.displayController =
-                Objects.requireNonNull(displayController, "displayController");
+        this.darkScreenController = darkScreenController;
+        this.displayController = darkScreenController != null
+                ? darkScreenController
+                : Objects.requireNonNull(displayController, "displayController");
         this.rotatingBleHash =
                 Objects.requireNonNull(rotatingBleHash, "rotatingBleHash").clone();
         this.ephemeralPublicKey =
@@ -132,6 +176,9 @@ public final class MirrorSession {
         this.nonce = nonce != null ? nonce.clone() : null;
         this.heartbeatWatchdog = heartbeatWatchdog;
         this.ephemeralKeyMaterial = ephemeralKeyMaterial;
+        this.physicalUnlockGuard = new PhysicalUnlockGuard(
+                abortOnPhysicalUnlock,
+                () -> requestStop("PHYSICAL_UNLOCK", (byte) DisconnectReason.PHYSICAL_UNLOCK));
     }
 
     /**
@@ -148,6 +195,18 @@ public final class MirrorSession {
             sendHandshake();
             videoSource.start(encoderConfig, this::sendEncodedPacket);
             state.markStreaming();
+            if (state.isActive()) {
+                physicalUnlockGuard.markSessionActive();
+                if (darkScreenController != null && darkScreenController.isDarkModeEnabled()) {
+                    try {
+                        darkScreenController.activateForStreaming();
+                    } catch (IllegalStateException e) {
+                        System.err.println(
+                                "MirrorSession dark screen activation error: "
+                                        + e.getClass().getSimpleName());
+                    }
+                }
+            }
             startHeartbeatThreadIfConfigured();
 
             while (state.isActive()) {
@@ -204,6 +263,43 @@ public final class MirrorSession {
      */
     public boolean isEphemeralKeysWiped() {
         return ephemeralKeyMaterial != null && ephemeralKeyMaterial.isWiped();
+    }
+
+    /** Notifies the session that the physical device unlocked during mirroring ({@code T-01}). */
+    public boolean onPhysicalUnlockDetected() {
+        return physicalUnlockGuard.onPhysicalUnlockDetected();
+    }
+
+    /** Immediately restores the physical display and locks out dark-screen re-activation. */
+    public void onPowerButtonPressed() {
+        if (darkScreenController != null) {
+            darkScreenController.onPowerButtonPressed();
+        } else {
+            displayController.setScreenPowerMode(true);
+        }
+    }
+
+    /**
+     * Enables or disables dark screen mode if a {@link DarkScreenController} is attached.
+     *
+     * @return {@code true} if a controller is attached and updated, {@code false} otherwise
+     */
+    public boolean setDarkScreenEnabled(boolean enabled) {
+        if (darkScreenController == null) {
+            return false;
+        }
+        darkScreenController.setDarkModeEnabled(enabled);
+        return true;
+    }
+
+    /** Configures whether physical unlock aborts an active mirroring session. */
+    public void setAbortOnPhysicalUnlock(boolean enabled) {
+        physicalUnlockGuard.setAbortOnPhysicalUnlock(enabled);
+    }
+
+    /** Returns {@code true} when dark screen mode currently holds the physical panel off. */
+    public boolean isDarkScreenActive() {
+        return darkScreenController != null && darkScreenController.isPanelOff();
     }
 
     private void sendHandshake() throws IOException {
@@ -363,8 +459,11 @@ public final class MirrorSession {
     private void sendHeartbeat() throws IOException {
         long seq = heartbeatWatchdog.nextOutboundSequence();
         long timestampUs = Math.max(0L, (System.nanoTime() - sessionStartNanos) / 1_000L);
+        byte screenState = darkScreenController != null
+                ? darkScreenController.screenStateByte()
+                : (byte) ScreenState.UNKNOWN;
         byte[] payload = ProtocolCodec.encodeHeartbeat(
-                seq, timestampUs, 255, false, ScreenState.UNKNOWN);
+                seq, timestampUs, 255, false, screenState);
         writeFrameLocked(WireFraming.CHANNEL_CONTROL, payload);
     }
 
@@ -377,6 +476,7 @@ public final class MirrorSession {
 
     private void teardown(byte disconnectReason) {
         state.beginStop("TEARDOWN");
+        physicalUnlockGuard.markSessionInactive();
         stopHeartbeatThread();
         if (disconnectSent.compareAndSet(false, true)) {
             sendDisconnectNoticeBestEffort(disconnectReason);
@@ -393,11 +493,15 @@ public final class MirrorSession {
                         "MirrorSession videoSource close error: " + e.getClass().getSimpleName());
             }
         }
-        try {
-            displayController.setScreenPowerMode(true);
-        } catch (RuntimeException e) {
-            System.err.println(
-                    "MirrorSession display restore error: " + e.getClass().getSimpleName());
+        if (darkScreenController != null) {
+            darkScreenController.restoreSafely("TEARDOWN_" + disconnectReasonName(disconnectReason));
+        } else {
+            try {
+                displayController.setScreenPowerMode(true);
+            } catch (RuntimeException e) {
+                System.err.println(
+                        "MirrorSession display restore error: " + e.getClass().getSimpleName());
+            }
         }
         if (streamsClosed.compareAndSet(false, true)) {
             closeQuietly(inputStream);
@@ -407,6 +511,14 @@ public final class MirrorSession {
                 || state.phase() != SessionState.Phase.STOPPED) {
             state.markStopped();
         }
+    }
+
+    private static String disconnectReasonName(byte reason) {
+        int index = reason & 0xFF;
+        if (index < DisconnectReason.names.length) {
+            return DisconnectReason.name(index);
+        }
+        return "UNKNOWN_" + index;
     }
 
     private void sendDisconnectNoticeBestEffort(byte disconnectReason) {
