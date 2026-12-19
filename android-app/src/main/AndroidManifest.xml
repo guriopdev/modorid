@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Network transport (encrypted QUIC / TLS 1.3 only per CON-04). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+
+    <!-- Android 12+ (API 31+) least-privilege BLE beacon permissions (no neverForLocation here). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- Legacy Bluetooth permissions capped to Android 11 (API 30). -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+
+    <!-- Android 13+ (API 33+) Wi-Fi Direct without location derivation. -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+
+    <!-- Legacy location permission required by Wi-Fi P2P strictly up to Android 12L (API 32). -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
+
+    <!-- Optional hardware features so devices lacking one radio can still use LAN/USB fallback. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi.direct"
+        android:required="false" />
+
+    <!-- Disable cloud/ADB backups so keystore-protected metadata and secrets never leave device. -->
+    <!-- Zero exported receivers/services until explicitly required in Phase 4 (default exported="false"). -->
+    <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:label="Modorid"
+        android:supportsRtl="true">
+    </application>
+
+</manifest>
