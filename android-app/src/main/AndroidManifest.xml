@@ -29,6 +29,9 @@
         android:name="android.permission.ACCESS_FINE_LOCATION"
         android:maxSdkVersion="32" />
 
+    <!-- Phase 4 per-session biometric gate (REQ-11, T-01). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- Optional hardware features so devices lacking one radio can still use LAN/USB fallback. -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"

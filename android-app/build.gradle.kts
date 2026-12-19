@@ -19,6 +19,7 @@
 //   - androidx.credentials:credentials: 1.5.0
 //   - androidx.credentials:credentials-play-services-auth: 1.5.0
 //   - com.google.android.libraries.identity.googleid:googleid: 1.1.1
+//   - androidx.biometric:biometric: 1.1.0 (Phase 4 API 26-27 fallback; API 28+ uses android.hardware.biometrics.BiometricPrompt + USE_BIOMETRIC)
 //   - com.google.flatbuffers:flatbuffers-java: 25.2.10
 
 plugins {
@@ -47,5 +48,6 @@ dependencies {
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation("com.google.flatbuffers:flatbuffers-java:25.2.10")
 }
