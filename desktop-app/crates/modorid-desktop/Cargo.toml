@@ -1,0 +1,18 @@
+[package]
+name = "modorid-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+ffmpeg-hw = ["modorid-core/ffmpeg-hw"]
+wgpu-renderer = ["modorid-core/wgpu-renderer"]
+
+[dependencies]
+modorid-core = { path = "../modorid-core" }
+modorid-protocol = { path = "../modorid-protocol" }
+modorid-transport = { path = "../modorid-transport" }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tracing.workspace = true
