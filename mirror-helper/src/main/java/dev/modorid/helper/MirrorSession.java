@@ -3,6 +3,7 @@ package dev.modorid.helper;
 import Modorid.Protocol.CapabilityFlags;
 import Modorid.Protocol.CodecId;
 import Modorid.Protocol.DisconnectReason;
+import Modorid.Protocol.ScreenState;
 import Modorid.Protocol.VideoFlags;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,6 +26,7 @@ public final class MirrorSession {
     private static final int PLACEHOLDER_HASH_BYTES = 8;
     private static final int PLACEHOLDER_EPHEMERAL_KEY_BYTES = 32;
     private static final int PLACEHOLDER_NONCE_BYTES = 16;
+    private static final long HEARTBEAT_POLL_MS = 100L;
 
     private final InputStream inputStream;
     private final OutputStream outputStream;
@@ -37,14 +39,19 @@ public final class MirrorSession {
     private final byte[] ephemeralPublicKey;
     private final byte[] keyIdFingerprint;
     private final byte[] nonce;
+    private final HeartbeatWatchdog heartbeatWatchdog;
+    private final EphemeralKeyMaterial ephemeralKeyMaterial;
+    private final long sessionStartNanos = System.nanoTime();
 
     private final SessionState state = new SessionState();
     private final Object writeLock = new Object();
     private final AtomicLong frameIdCounter = new AtomicLong(0L);
     private final AtomicBoolean disconnectSent = new AtomicBoolean(false);
+    private final AtomicBoolean keysWiped = new AtomicBoolean(false);
     private final AtomicBoolean videoClosed = new AtomicBoolean(false);
     private final AtomicBoolean streamsClosed = new AtomicBoolean(false);
     private final AtomicBoolean teardownComplete = new AtomicBoolean(false);
+    private volatile Thread heartbeatThread;
 
     public MirrorSession(
             InputStream inputStream,
@@ -76,6 +83,39 @@ public final class MirrorSession {
             byte[] ephemeralPublicKey,
             byte[] keyIdFingerprint,
             byte[] nonce) {
+        this(
+                inputStream,
+                outputStream,
+                encoderConfig,
+                videoSource,
+                inputInjector,
+                displayController,
+                rotatingBleHash,
+                ephemeralPublicKey,
+                keyIdFingerprint,
+                nonce,
+                null,
+                null);
+    }
+
+    /**
+     * Full session constructor with optional {@link HeartbeatWatchdog} (enabling periodic
+     * outbound heartbeats, anti-replay rejection, and {@code <= 3 s} timeout teardown) and optional
+     * {@link EphemeralKeyMaterial} (guaranteed wiped on every teardown path).
+     */
+    public MirrorSession(
+            InputStream inputStream,
+            OutputStream outputStream,
+            EncoderConfig encoderConfig,
+            HelperContracts.VideoSource videoSource,
+            HelperContracts.InputInjector inputInjector,
+            HelperContracts.DisplayController displayController,
+            byte[] rotatingBleHash,
+            byte[] ephemeralPublicKey,
+            byte[] keyIdFingerprint,
+            byte[] nonce,
+            HeartbeatWatchdog heartbeatWatchdog,
+            EphemeralKeyMaterial ephemeralKeyMaterial) {
         this.inputStream = Objects.requireNonNull(inputStream, "inputStream");
         this.outputStream = Objects.requireNonNull(outputStream, "outputStream");
         this.encoderConfig = Objects.requireNonNull(encoderConfig, "encoderConfig");
@@ -90,6 +130,8 @@ public final class MirrorSession {
                 Objects.requireNonNull(ephemeralPublicKey, "ephemeralPublicKey").clone();
         this.keyIdFingerprint = keyIdFingerprint != null ? keyIdFingerprint.clone() : null;
         this.nonce = nonce != null ? nonce.clone() : null;
+        this.heartbeatWatchdog = heartbeatWatchdog;
+        this.ephemeralKeyMaterial = ephemeralKeyMaterial;
     }
 
     /**
@@ -106,6 +148,7 @@ public final class MirrorSession {
             sendHandshake();
             videoSource.start(encoderConfig, this::sendEncodedPacket);
             state.markStreaming();
+            startHeartbeatThreadIfConfigured();
 
             while (state.isActive()) {
                 WireFraming.Frame frame = WireFraming.readFrame(inputStream);
@@ -152,6 +195,15 @@ public final class MirrorSession {
 
     public String stopReason() {
         return state.stopReason();
+    }
+
+    /**
+     * Returns {@code true} only when {@link EphemeralKeyMaterial} was supplied to this session
+     * and every byte of its backing secret buffers has been verified zeroed; returns {@code false}
+     * when no key material was supplied or it has not yet been wiped.
+     */
+    public boolean isEphemeralKeysWiped() {
+        return ephemeralKeyMaterial != null && ephemeralKeyMaterial.isWiped();
     }
 
     private void sendHandshake() throws IOException {
@@ -238,7 +290,17 @@ public final class MirrorSession {
                 state.beginStop("PEER_DISCONNECT_" + DisconnectReason.name(reason));
                 yield (byte) reason;
             }
-            case HEARTBEAT -> -1;
+            case HEARTBEAT -> {
+                if (heartbeatWatchdog != null) {
+                    boolean accepted = heartbeatWatchdog.recordPeerHeartbeat(
+                            msg.heartbeat().sequence(), HeartbeatWatchdog.monotonicNowMs());
+                    if (!accepted) {
+                        state.beginStop("HEARTBEAT_REPLAY");
+                        yield (byte) DisconnectReason.AUTH_FAILED;
+                    }
+                }
+                yield -1;
+            }
             case HANDSHAKE -> {
                 if (msg.handshake().protocolVersion() != WireFraming.PROTOCOL_VERSION) {
                     state.beginStop("PROTOCOL_MISMATCH");
@@ -255,10 +317,73 @@ public final class MirrorSession {
         }
     }
 
+    private void startHeartbeatThreadIfConfigured() {
+        if (heartbeatWatchdog == null) {
+            return;
+        }
+        Thread thread = new Thread(this::runHeartbeatLoop, "modorid-heartbeat");
+        thread.setDaemon(true);
+        heartbeatThread = thread;
+        thread.start();
+    }
+
+    private void runHeartbeatLoop() {
+        try {
+            if (state.isActive()) {
+                sendHeartbeat();
+                heartbeatWatchdog.markHeartbeatSent(HeartbeatWatchdog.monotonicNowMs());
+            }
+            while (state.isActive()) {
+                try {
+                    Thread.sleep(HEARTBEAT_POLL_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (!state.isActive()) {
+                    break;
+                }
+                long nowMs = HeartbeatWatchdog.monotonicNowMs();
+                if (heartbeatWatchdog.isTimedOut(nowMs)) {
+                    requestStop("HEARTBEAT_TIMEOUT", (byte) DisconnectReason.HEARTBEAT_TIMEOUT);
+                    break;
+                }
+                if (heartbeatWatchdog.shouldSendHeartbeat(nowMs)) {
+                    sendHeartbeat();
+                    heartbeatWatchdog.markHeartbeatSent(nowMs);
+                }
+            }
+        } catch (IOException e) {
+            if (state.isActive()) {
+                requestStop("HEARTBEAT_IO_ERROR", (byte) DisconnectReason.NETWORK_ERROR);
+            }
+        }
+    }
+
+    private void sendHeartbeat() throws IOException {
+        long seq = heartbeatWatchdog.nextOutboundSequence();
+        long timestampUs = Math.max(0L, (System.nanoTime() - sessionStartNanos) / 1_000L);
+        byte[] payload = ProtocolCodec.encodeHeartbeat(
+                seq, timestampUs, 255, false, ScreenState.UNKNOWN);
+        writeFrameLocked(WireFraming.CHANNEL_CONTROL, payload);
+    }
+
+    private void stopHeartbeatThread() {
+        Thread t = heartbeatThread;
+        if (t != null) {
+            t.interrupt();
+        }
+    }
+
     private void teardown(byte disconnectReason) {
         state.beginStop("TEARDOWN");
+        stopHeartbeatThread();
         if (disconnectSent.compareAndSet(false, true)) {
             sendDisconnectNoticeBestEffort(disconnectReason);
+        }
+        if (ephemeralKeyMaterial != null && !keysWiped.get()) {
+            ephemeralKeyMaterial.wipe();
+            keysWiped.set(true);
         }
         if (videoClosed.compareAndSet(false, true)) {
             try {
@@ -278,7 +403,8 @@ public final class MirrorSession {
             closeQuietly(inputStream);
             closeQuietly(outputStream);
         }
-        if (teardownComplete.compareAndSet(false, true)) {
+        if (teardownComplete.compareAndSet(false, true)
+                || state.phase() != SessionState.Phase.STOPPED) {
             state.markStopped();
         }
     }
