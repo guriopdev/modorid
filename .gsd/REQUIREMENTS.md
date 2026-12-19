@@ -23,8 +23,8 @@ Requirements derived from [SPEC.md](SPEC.md) and [android-mirroring-blueprint.md
 | REQ-06 | `desktop-app/` scaffolds Tauri + Rust receiver (`ffmpeg-next`, `wgpu`), decodes H.264 on GPU with a 1-frame queue, and sends mouse/drag/scroll/keyboard events | Blueprint Level 1 | 1 | Complete (Code; ⏳ HW/FFmpeg) |
 | REQ-07 | Shared transport core uses `quinn` + `rustls` (TLS 1.3): Lane A unreliable QUIC datagrams for video (drop stale + IDR request on loss), Lane B reliable stream for input + heartbeat | Blueprint Level 2 | 2 | Complete (Code; ⏳ HW) |
 | REQ-08 | Pinned Ed25519/X25519 public-key verification rejects untrusted peers immediately; 2-second heartbeat timeout triggers clean disconnect and ephemeral key zeroing | Blueprint Level 2 | 2 | Complete (Code; ⏳ HW) |
-| REQ-09 | `android-app/` implements Google Sign-In via Credential Manager (OAuth 2.0 token only), BLE rotating truncated-hash beacon (`BluetoothLeAdvertiser`), channel-matched Wi-Fi Direct (`WifiP2pManager` + `setGroupOperatingFrequency`), and automatic LAN fallback | Blueprint Level 3 | 3 | Pending |
-| REQ-10 | `desktop-app/` scans BLE via `btleplug`, matches paired hash, shows Connect button, and connects over link-local IPv6 Wi-Fi Direct | Blueprint Level 3 | 3 | Pending |
+| REQ-09 | `android-app/` implements Google Sign-In via Credential Manager (OAuth 2.0 token only), BLE rotating truncated-hash beacon (`BluetoothLeAdvertiser`), channel-matched Wi-Fi Direct (`WifiP2pManager` + `setGroupOperatingFrequency`), and automatic LAN fallback | Blueprint Level 3 | 3 | Complete (Code; ⏳ HW) |
+| REQ-10 | `desktop-app/` scans BLE via `btleplug`, matches paired hash, shows Connect button, and connects over link-local IPv6 Wi-Fi Direct | Blueprint Level 3 | 3 | Complete (Code; ⏳ HW) |
 | REQ-11 | Per-session biometric gate (`BiometricPrompt` Keystore-backed and/or Windows Hello / Touch ID); cancelling blocks startup 100% | Blueprint Level 4 | 4 | Pending |
 | REQ-12 | Dark Screen Mode turns physical display off during streaming and restores immediately on disconnect/power button; configurable abort on physical phone unlock | Blueprint Level 4 | 4 | Pending |
 | REQ-13 | Rotating structured JSON logs (`tracing` + Android file logger) with one-click Export Logs button, plus opt-in text-only clipboard sync | Blueprint Level 4 | 4 | Pending |
@@ -74,7 +74,7 @@ Requirements derived from [SPEC.md](SPEC.md) and [android-mirroring-blueprint.md
 | REQ-04 | 0.3 | Chipset matrix schema verification | Complete |
 | REQ-05, REQ-06, NFR-02, NFR-03 | 1.1–1.8 | 49 Rust + 8 Tauri + 132 Java tests, clippy, DEX verified; HW soak/latency open in `docs/LEVEL1_CHECKLIST.md` | Code Verified (⏳ HW) |
 | REQ-07, REQ-08, NFR-04, NFR-05, NFR-06 | 2.1–2.5 | `quinn`+`rustls` TLS 1.3-only (`ring`), UDP proxy/5%-loss/cutoff/zeroize tests + `--smoke-quic-loopback`; external Wireshark/cable-pull open in `docs/LEVEL2_CHECKLIST.md` | Code Verified (⏳ HW) |
-| REQ-09, REQ-10, NFR-07, NFR-08 | Phase 3 (TBD) | BLE <= 3 s detect + sniffer audit + STA+P2P + fallback + 2 chipsets | Pending |
+| REQ-09, REQ-10, NFR-07, NFR-08 | 3.1–3.5 | `android-app/` DEX, `modorid-discovery`, Java↔Rust HKDF BLE interop, Connect UI strict-CSP; RF/OAuth/chipset checks open in `docs/LEVEL3_CHECKLIST.md` | Code Verified (⏳ HW) |
 | REQ-11, REQ-12, REQ-13, NFR-09, NFR-10 | Phase 4 (TBD) | Biometric cancel + dark screen restore + log grep + lint/clippy | Pending |
 | REQ-14, REQ-15, NFR-11 | Phase 5 (TBD) | GitHub Actions tag run + SHA-256 verify + clean install onboarding | Pending |
 

@@ -6,8 +6,8 @@ updated: 2026-12-19
 
 # Roadmap
 
-> **Current Phase:** 2 - Encrypted Split-Lane Transport (Code Verified 12/12; Hardware Pending) → Phase 3
-> **Status:** executing Phases 2–5 sequentially (automated/code verification complete; hardware gates tracked openly)
+> **Current Phase:** 3 - BLE Discovery & Wi-Fi Direct (Code Verified 12/12; Hardware Pending) → Phase 4
+> **Status:** executing Phases 3–5 sequentially (automated/code verification complete; hardware gates tracked openly)
 > **Source Blueprint:** [android-mirroring-blueprint.md](../android-mirroring-blueprint.md)
 > **Git Workflow:** Every phase executes on its own feature branch off `main` and merges into `main` only after every Level Check passes.
 
@@ -93,18 +93,25 @@ updated: 2026-12-19
 ---
 
 ### Phase 3: BLE Discovery & Channel-Matched Wi-Fi Direct (Blueprint Level 3)
-**Status:** ⬜ Not Started
-**Branch:** `feat/level-3-ble-wifidirect` (tag: `v0.3.0-level3`)
+**Status:** ✅ Code Complete & Verified (12/12 automated; ⏳ HW BLE/Wi-Fi Direct/chipset checks in `docs/LEVEL3_CHECKLIST.md`)
+**Branch:** `feat/level-3-ble-wifidirect` (tag: `v0.3.0-level3-code`)
 **Objective:** Remove manual IP entry via `android-app/` (Google Sign-In via Credential Manager OAuth 2.0 token only, rotating truncated-hash BLE beacon via `BluetoothLeAdvertiser`, channel-matched `WifiP2pManager` STA+P2P with automatic LAN fallback) and `desktop-app/` (`btleplug` scanner, Connect UI, link-local IPv6 peer connect).
 **Depends on:** Phase 2
 **Requirements:** REQ-09, REQ-10, NFR-07, NFR-08, CON-01, CON-02, CON-04
 
 **Level 3 Check (Must-Haves):**
-- [ ] Desktop detects paired phone over BLE within <= 3 seconds without manual IP entry.
-- [ ] BLE sniffer shows rotating hash only — no static email, MAC, or device name leaked.
-- [ ] Both devices retain home Wi-Fi internet access while mirroring over Wi-Fi Direct.
-- [ ] Disabling Wi-Fi Direct or enabling hotspot triggers automatic LAN fallback cleanly.
-- [ ] Verified on >= 2 different Wi-Fi chipsets (e.g., Qualcomm + MediaTek) and logged in `docs/CHIPSET_MATRIX.md`.
+- [ ] Desktop detects paired phone over BLE within <= 3 seconds without manual IP entry. *(simulated scanner + HKDF rotating-hash interop verified; radio test open)*
+- [ ] BLE sniffer shows rotating hash only — no static email, MAC, or device name leaked. *(payload builder privacy audit verified; RF sniffer check open)*
+- [ ] Both devices retain home Wi-Fi internet access while mirroring over Wi-Fi Direct. *(channel-matched `WifiP2pManager` config verified; live STA+P2P open)*
+- [ ] Disabling Wi-Fi Direct or enabling hotspot triggers automatic LAN fallback cleanly. *(state machine & `CON-04` QUIC fallback verified; live test open)*
+- [ ] Verified on >= 2 different Wi-Fi chipsets (e.g., Qualcomm + MediaTek) and logged in `docs/CHIPSET_MATRIX.md`. *(pending physical devices)*
+
+**Plans:**
+- [x] Plan 3.1 (`1-PLAN.md`, wave 1, 3 tasks): `android-app/` Gradle + pure-Java HKDF BLE beacon, OAuth token-only, fallback, keystore (`8003d9a`)
+- [x] Plan 3.2 (`2-PLAN.md`, wave 1, 3 tasks): `modorid-discovery` Rust crate + optional `btleplug-scanner` + IPv6 + fallback SM (`cae82f6`)
+- [x] Plan 3.3 (`3-PLAN.md`, wave 2, 3 tasks): `android-app/` manifest, `AndroidKeyStore`, `CredentialManager`, BLE, Wi-Fi Direct, DEX (`9fd9116`)
+- [x] Plan 3.4 (`4-PLAN.md`, wave 2, 3 tasks): `modorid-tauri` discovery integration + strict-CSP Connect UI (`222f587`)
+- [x] Plan 3.5 (`5-PLAN.md`, wave 3, 2 tasks): Java↔Rust BLE interop, E2E flow, `docs/LEVEL3_CHECKLIST.md` (`20e3260`)
 
 ---
 
@@ -145,7 +152,7 @@ updated: 2026-12-19
 | 0 | Level 0 — Protocol Spec & Docs | `feat/level-0-protocol-spec` | ✅ Verified | 3 | 3 |
 | 1 | Level 1 — Core Mirroring MVP | `feat/level-1-core-mvp` | ✅ Code Verified (⏳ HW) | 8 | 8 |
 | 2 | Level 2 — QUIC/TLS 1.3 Transport | `feat/level-2-quic-transport` | ✅ Code Verified (⏳ HW) | 5 | 5 |
-| 3 | Level 3 — BLE & Wi-Fi Direct | `feat/level-3-ble-wifidirect` | ⬜ | — | — |
+| 3 | Level 3 — BLE & Wi-Fi Direct | `feat/level-3-ble-wifidirect` | ✅ Code Verified (⏳ HW) | 5 | 5 |
 | 4 | Level 4 — Biometrics, Dark Screen & Logs | `feat/level-4-security-ux` | ⬜ | — | — |
 | 5 | Level 5 — CI/CD, Signing & Beta Release | `chore/level-5-release-pipeline` | ⬜ | — | — |
 
@@ -158,6 +165,6 @@ updated: 2026-12-19
 | 0 | 2026-12-19 | 2026-12-19 | < 1 session |
 | 1 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 2 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
-| 3 | — | — | — |
+| 3 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 4 | — | — | — |
 | 5 | — | — | — |
