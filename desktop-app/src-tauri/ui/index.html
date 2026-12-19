@@ -25,7 +25,7 @@
           <div class="brand-copy">
             <div class="brand-title-row">
               <h1>Modorid</h1>
-              <span class="tag-version">v0.3 · Level 3</span>
+              <span class="tag-version">v0.4 · Level 4</span>
             </div>
             <p class="brand-subtitle">Encrypted Continuity Mirroring</p>
           </div>
@@ -180,11 +180,123 @@
         </section>
       </main>
 
+      <section class="card security-card" aria-labelledby="security-card-title">
+        <div class="card-header">
+          <div class="card-heading">
+            <div class="card-icon icon-shield" aria-hidden="true">
+              <span class="shield-outline"></span>
+              <span class="shield-check"></span>
+            </div>
+            <div>
+              <h2 id="security-card-title">Security &amp; Privacy Controls</h2>
+              <p class="card-caption">
+                Fail-closed per-session auth, physical display safety, opt-in clipboard &amp; sanitized diagnostics
+              </p>
+            </div>
+          </div>
+          <span class="pill pill-secure" id="security-policy-pill">
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span>Fail-Closed Policy</span>
+          </span>
+        </div>
+
+        <div class="controls-grid">
+          <div class="control-row">
+            <div class="control-copy">
+              <div class="control-title-row">
+                <label class="control-label" for="toggle-biometric">Per-Session Biometric Gate</label>
+                <span class="pill pill-active" id="biometric-pill">Required</span>
+              </div>
+              <p class="control-caption">
+                Prompts before every session; cancelling blocks startup 100% (no cached bypass).
+              </p>
+            </div>
+            <label class="switch" for="toggle-biometric">
+              <input type="checkbox" id="toggle-biometric" checked>
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="control-row">
+            <div class="control-copy">
+              <div class="control-title-row">
+                <label class="control-label" for="toggle-dark-screen">Dark Screen Mode</label>
+                <span class="pill pill-idle" id="dark-screen-pill">Off</span>
+              </div>
+              <p class="control-caption">
+                Turns physical phone display off while streaming and restores on disconnect or power button.
+              </p>
+            </div>
+            <label class="switch" for="toggle-dark-screen">
+              <input type="checkbox" id="toggle-dark-screen">
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="control-row">
+            <div class="control-copy">
+              <div class="control-title-row">
+                <label class="control-label" for="toggle-abort-unlock">Abort on Physical Unlock</label>
+                <span class="pill pill-active" id="abort-unlock-pill">Enabled</span>
+              </div>
+              <p class="control-caption">
+                Ends session &amp; restores panel on phone unlock.
+              </p>
+            </div>
+            <label class="switch" for="toggle-abort-unlock">
+              <input type="checkbox" id="toggle-abort-unlock" checked>
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="control-row">
+            <div class="control-copy">
+              <div class="control-title-row">
+                <label class="control-label" for="toggle-clipboard-sync">Opt-In Text Clipboard Sync</label>
+                <span class="pill pill-idle" id="clipboard-sync-pill">Off</span>
+              </div>
+              <p class="control-caption">
+                OFF by default · UTF-8 text only · Max 64 KiB · Never logged.
+              </p>
+            </div>
+            <label class="switch" for="toggle-clipboard-sync">
+              <input type="checkbox" id="toggle-clipboard-sync">
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="security-export-row">
+          <div class="export-copy">
+            <span class="metric-label">Diagnostic Logs</span>
+            <p class="control-caption">
+              Allowlist-filtered JSONL with pre-export redaction. Zero tokens, keys, emails, MACs, IPs, or clipboard text.
+            </p>
+          </div>
+          <div class="export-actions">
+            <span class="pill pill-idle" id="export-summary-chip">No export yet</span>
+            <button type="button" class="btn btn-secondary" id="export-logs-btn">
+              Export Sanitized Logs
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section class="demo-panel" id="demo-controls" aria-labelledby="demo-controls-title">
         <div class="demo-panel-header">
           <div>
             <h2 id="demo-controls-title">Preview Controls</h2>
-            <p class="demo-caption">Exercise discovery, fallback, and token rotation states locally</p>
+            <p class="demo-caption">
+              Exercise discovery, fallback, biometric cancel, unlock abort, power restore, and token rotation locally
+            </p>
           </div>
           <span class="pill pill-demo">Local Simulation Only</span>
         </div>
@@ -201,6 +313,12 @@
           <button type="button" class="btn btn-secondary" id="demo-rotate-btn">
             Rotate Hash Token
           </button>
+          <button type="button" class="btn btn-secondary" id="demo-unlock-btn">
+            Simulate Physical Unlock
+          </button>
+          <button type="button" class="btn btn-secondary" id="demo-power-btn">
+            Simulate Power Button
+          </button>
           <button type="button" class="btn btn-ghost" id="demo-reset-btn">
             Reset
           </button>
@@ -208,16 +326,70 @@
       </section>
 
       <div class="status-bar" id="status-message" role="status" aria-live="polite">
-        Preview initialized — click Scan BLE or use Preview Controls to inspect Level 3 states.
+        Preview initialized — click Scan BLE or use Preview Controls to inspect Level 4 states.
       </div>
 
       <footer class="app-footer">
         <p>
-          Cryptographic keys, TLS 1.3 termination, and BLE matching remain exclusively in the Rust
+          Cryptographic keys, TLS 1.3 termination, biometric gating, and log sanitization remain exclusively in the Rust
           backend.
         </p>
         <span class="footer-chip mono">CSP: Strict 'self'</span>
       </footer>
     </div>
+
+    <dialog class="dialog-modal" id="biometric-dialog" aria-labelledby="biometric-dialog-title">
+      <div class="dialog-header">
+        <span class="pill pill-demo">DEMO / PREVIEW PROMPT</span>
+        <h2 id="biometric-dialog-title">Per-Session Biometric Verification</h2>
+      </div>
+      <p class="dialog-body">
+        Approving simulates a fresh hardware biometric grant for this session only. Cancelling keeps
+        the session <strong>Idle</strong> with zero active transport lane (100% blocked on cancel).
+      </p>
+      <p class="dialog-note">
+        No password, PIN, or passcode is requested or stored (CON-01).
+      </p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-danger" id="bio-cancel-btn">Cancel Biometric</button>
+        <button type="button" class="btn btn-accent" id="bio-approve-btn">Approve Biometric</button>
+      </div>
+    </dialog>
+
+    <dialog class="dialog-modal dialog-modal-wide" id="logs-dialog" aria-labelledby="logs-dialog-title">
+      <div class="dialog-header">
+        <div class="dialog-header-row">
+          <h2 id="logs-dialog-title">Sanitized Diagnostic Logs Export</h2>
+          <span class="pill pill-secure" id="logs-dialog-mode-pill">Allowlist Verified</span>
+        </div>
+        <p class="dialog-body">
+          Pre-export scrubber verified structured JSONL records. Free-form text, tokens, keys,
+          emails, MACs, IP addresses, and clipboard content are excluded.
+        </p>
+      </div>
+      <div class="logs-stats">
+        <div class="detail-item">
+          <span class="logs-stat-label">Records</span>
+          <span class="logs-stat-value mono" id="logs-record-count">0</span>
+        </div>
+        <div class="detail-item">
+          <span class="logs-stat-label">Dropped Lines</span>
+          <span class="logs-stat-value mono" id="logs-dropped-count">0</span>
+        </div>
+        <div class="detail-item">
+          <span class="logs-stat-label">Redactions</span>
+          <span class="logs-stat-value mono" id="logs-redaction-count">0</span>
+        </div>
+      </div>
+      <pre class="logs-preview mono" id="logs-preview-text"></pre>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" id="logs-close-btn">Close</button>
+        <a
+          class="btn btn-accent logs-download-btn"
+          id="logs-download-link"
+          download="modorid-sanitized-logs.jsonl"
+        >Download .jsonl</a>
+      </div>
+    </dialog>
   </body>
 </html>

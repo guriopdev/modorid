@@ -25,9 +25,9 @@ Requirements derived from [SPEC.md](SPEC.md) and [android-mirroring-blueprint.md
 | REQ-08 | Pinned Ed25519/X25519 public-key verification rejects untrusted peers immediately; 2-second heartbeat timeout triggers clean disconnect and ephemeral key zeroing | Blueprint Level 2 | 2 | Complete (Code; ⏳ HW) |
 | REQ-09 | `android-app/` implements Google Sign-In via Credential Manager (OAuth 2.0 token only), BLE rotating truncated-hash beacon (`BluetoothLeAdvertiser`), channel-matched Wi-Fi Direct (`WifiP2pManager` + `setGroupOperatingFrequency`), and automatic LAN fallback | Blueprint Level 3 | 3 | Complete (Code; ⏳ HW) |
 | REQ-10 | `desktop-app/` scans BLE via `btleplug`, matches paired hash, shows Connect button, and connects over link-local IPv6 Wi-Fi Direct | Blueprint Level 3 | 3 | Complete (Code; ⏳ HW) |
-| REQ-11 | Per-session biometric gate (`BiometricPrompt` Keystore-backed and/or Windows Hello / Touch ID); cancelling blocks startup 100% | Blueprint Level 4 | 4 | Pending |
-| REQ-12 | Dark Screen Mode turns physical display off during streaming and restores immediately on disconnect/power button; configurable abort on physical phone unlock | Blueprint Level 4 | 4 | Pending |
-| REQ-13 | Rotating structured JSON logs (`tracing` + Android file logger) with one-click Export Logs button, plus opt-in text-only clipboard sync | Blueprint Level 4 | 4 | Pending |
+| REQ-11 | Per-session biometric gate (`BiometricPrompt` Keystore-backed and/or Windows Hello / Touch ID); cancelling blocks startup 100% | Blueprint Level 4 | 4 | Complete (Code; ⏳ HW) |
+| REQ-12 | Dark Screen Mode turns physical display off during streaming and restores immediately on disconnect/power button; configurable abort on physical phone unlock | Blueprint Level 4 | 4 | Complete (Code; ⏳ HW) |
+| REQ-13 | Rotating structured JSON logs (`tracing` + Android file logger) with one-click Export Logs button, plus opt-in text-only clipboard sync | Blueprint Level 4 | 4 | Complete (Code; ⏳ HW) |
 | REQ-14 | `.github/workflows/ci.yml` runs tests, lint, Android APK build, and Tauri desktop installer builds on `v*` tags with `SHA-256` checksums and GitHub Secrets signing | Blueprint Level 5 | 5 | Pending |
 | REQ-15 | First-run onboarding guide in `README.md` covers Shizuku / Wireless Debugging setup end-to-end | Blueprint Level 5 | 5 | Pending |
 
@@ -75,7 +75,7 @@ Requirements derived from [SPEC.md](SPEC.md) and [android-mirroring-blueprint.md
 | REQ-05, REQ-06, NFR-02, NFR-03 | 1.1–1.8 | 49 Rust + 8 Tauri + 132 Java tests, clippy, DEX verified; HW soak/latency open in `docs/LEVEL1_CHECKLIST.md` | Code Verified (⏳ HW) |
 | REQ-07, REQ-08, NFR-04, NFR-05, NFR-06 | 2.1–2.5 | `quinn`+`rustls` TLS 1.3-only (`ring`), UDP proxy/5%-loss/cutoff/zeroize tests + `--smoke-quic-loopback`; external Wireshark/cable-pull open in `docs/LEVEL2_CHECKLIST.md` | Code Verified (⏳ HW) |
 | REQ-09, REQ-10, NFR-07, NFR-08 | 3.1–3.5 | `android-app/` DEX, `modorid-discovery`, Java↔Rust HKDF BLE interop, Connect UI strict-CSP; RF/OAuth/chipset checks open in `docs/LEVEL3_CHECKLIST.md` | Code Verified (⏳ HW) |
-| REQ-11, REQ-12, REQ-13, NFR-09, NFR-10 | Phase 4 (TBD) | Biometric cancel + dark screen restore + log grep + lint/clippy | Pending |
+| REQ-11, REQ-12, REQ-13, NFR-09, NFR-10 | 4.1–4.5 | `modorid-logging`, `DarkScreenController`, `BiometricSessionGate`, `ClipboardSyncPolicy`, Security UI, `clippy -D warnings`; HW/Gradle lint open in `docs/LEVEL4_CHECKLIST.md` | Code Verified (⏳ HW) |
 | REQ-14, REQ-15, NFR-11 | Phase 5 (TBD) | GitHub Actions tag run + SHA-256 verify + clean install onboarding | Pending |
 
 ---

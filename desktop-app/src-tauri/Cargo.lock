@@ -1923,6 +1923,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "modorid-logging"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "modorid-protocol"
 version = "0.1.0"
 dependencies = [
@@ -1936,6 +1946,7 @@ version = "0.1.0"
 dependencies = [
  "modorid-core",
  "modorid-discovery",
+ "modorid-logging",
  "modorid-protocol",
  "modorid-transport",
  "serde",

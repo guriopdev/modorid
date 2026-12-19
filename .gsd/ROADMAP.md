@@ -6,8 +6,8 @@ updated: 2026-12-19
 
 # Roadmap
 
-> **Current Phase:** 3 - BLE Discovery & Wi-Fi Direct (Code Verified 12/12; Hardware Pending) → Phase 4
-> **Status:** executing Phases 3–5 sequentially (automated/code verification complete; hardware gates tracked openly)
+> **Current Phase:** 4 - Biometric Gate, Dark Screen & Logs (Code Verified 18/18; Hardware Pending) → Phase 5
+> **Status:** executing Phase 5 (CI/CD, Signing & Public Beta Deployment)
 > **Source Blueprint:** [android-mirroring-blueprint.md](../android-mirroring-blueprint.md)
 > **Git Workflow:** Every phase executes on its own feature branch off `main` and merges into `main` only after every Level Check passes.
 
@@ -116,17 +116,24 @@ updated: 2026-12-19
 ---
 
 ### Phase 4: Biometric Gate, Dark Screen Mode & Diagnostic Logs (Blueprint Level 4)
-**Status:** ⬜ Not Started
-**Branch:** `feat/level-4-security-ux` (tag: `v0.4.0-level4`)
+**Status:** ✅ Code Complete & Verified (18/18 automated; ⏳ HW/Gradle lint checks in `docs/LEVEL4_CHECKLIST.md`)
+**Branch:** `feat/level-4-security-ux` (tag: `v0.4.0-level4-code`)
 **Objective:** Add per-session `BiometricPrompt` (Keystore-backed) and/or Windows Hello / Touch ID gate, dark physical screen mode with instant restore, configurable abort on physical phone unlock, rotating sanitized JSON logs (`tracing` + Android file logger) with one-click Export Logs, and opt-in text-only clipboard sync.
 **Depends on:** Phase 3
 **Requirements:** REQ-11, REQ-12, REQ-13, NFR-09, NFR-10, CON-03
 
 **Level 4 Check (Must-Haves):**
-- [ ] Cancelling biometric prompt blocks session startup 100% of the time.
-- [ ] Dark screen mode turns physical panel off and reliably restores on window close or power button.
-- [ ] Exported diagnostic logs contain zero OAuth tokens, keys, IP-sensitive payloads, or clipboard text.
-- [ ] `./gradlew lint` and `cargo clippy -- -D warnings` pass.
+- [ ] Cancelling biometric prompt blocks session startup 100% of the time. *(fail-closed Rust + Android `BiometricSessionGate` verified; real `BiometricPrompt` / Windows Hello HW check open)*
+- [ ] Dark screen mode turns physical panel off and reliably restores on window close or power button. *(`DarkScreenController` + `PhysicalUnlockGuard` verified; real OLED panel check open)*
+- [ ] Exported diagnostic logs contain zero OAuth tokens, keys, IP-sensitive payloads, or clipboard text. *(allowlist `modorid-logging` + `SanitizedJsonLogger` + UI export audit verified)*
+- [ ] `./gradlew lint` and `cargo clippy -- -D warnings` pass. *(`cargo clippy --workspace --all-targets -- -D warnings` & `javac -Xlint:all -Werror` verified; `./gradlew lint` on JDK 17/21 open)*
+
+**Plans:**
+- [x] Plan 4.1 (`1-PLAN.md`, wave 1, 3 tasks): `modorid-logging` allowlist JSON schema, redaction scrubber, rotating writer, `tracing` adapter, export (`ad9fcad`)
+- [x] Plan 4.2 (`2-PLAN.md`, wave 1, 3 tasks): `mirror-helper/` `DarkScreenController`, `PhysicalUnlockGuard`, `SurfaceControlDisplayController`, DEX (`5116174`)
+- [x] Plan 4.3 (`3-PLAN.md`, wave 1, 3 tasks): `android-app/` `BiometricSessionGate`, `SanitizedJsonLogger`, `ClipboardSyncPolicy`, adapters, DEX (`f724a6b`)
+- [x] Plan 4.4 (`4-PLAN.md`, wave 2, 3 tasks): `modorid-core` biometric/clipboard + `modorid-tauri` fail-closed gating & `export_sanitized_logs` (`2aa4782`)
+- [x] Plan 4.5 (`5-PLAN.md`, wave 3, 3 tasks): Strict-CSP Security & Privacy UI, cross-repo audit, `docs/LEVEL4_CHECKLIST.md` (`334f4bf`)
 
 ---
 
@@ -153,7 +160,7 @@ updated: 2026-12-19
 | 1 | Level 1 — Core Mirroring MVP | `feat/level-1-core-mvp` | ✅ Code Verified (⏳ HW) | 8 | 8 |
 | 2 | Level 2 — QUIC/TLS 1.3 Transport | `feat/level-2-quic-transport` | ✅ Code Verified (⏳ HW) | 5 | 5 |
 | 3 | Level 3 — BLE & Wi-Fi Direct | `feat/level-3-ble-wifidirect` | ✅ Code Verified (⏳ HW) | 5 | 5 |
-| 4 | Level 4 — Biometrics, Dark Screen & Logs | `feat/level-4-security-ux` | ⬜ | — | — |
+| 4 | Level 4 — Biometrics, Dark Screen & Logs | `feat/level-4-security-ux` | ✅ Code Verified (⏳ HW) | 5 | 5 |
 | 5 | Level 5 — CI/CD, Signing & Beta Release | `chore/level-5-release-pipeline` | ⬜ | — | — |
 
 ---
@@ -166,5 +173,5 @@ updated: 2026-12-19
 | 1 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 2 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 3 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
-| 4 | — | — | — |
+| 4 | 2026-12-19 | 2026-12-19 (code) | < 1 session |
 | 5 | — | — | — |
