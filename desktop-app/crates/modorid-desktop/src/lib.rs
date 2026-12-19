@@ -14,8 +14,9 @@ use modorid_protocol::{
     InputModifier, ProtocolError, VideoFlags, VideoFrameInput, PROTOCOL_VERSION,
 };
 use modorid_transport::{
-    validate_security, validate_serial, ControlChannel, InboundMessage, InputSender, TcpSession,
-    TcpTransportConfig, TransportError, TransportSession,
+    decode_ed25519_hex, validate_security, validate_serial, ControlChannel, DeviceIdentity,
+    InboundMessage, InputSender, PeerPinSet, QuicServer, QuicSession, TcpSession, TcpTransportConfig,
+    TransportError, TransportSession, VideoReceiver,
 };
 use thiserror::Error;
 use tokio::sync::watch;
@@ -27,14 +28,17 @@ pub const DEFAULT_PORT: u16 = 27183;
 
 const SMOKE_WIDTH: u16 = 1920;
 const SMOKE_HEIGHT: u16 = 1080;
+const SMOKE_QUIC_LARGE_FRAME_LEN: usize = 2_560;
 const SMOKE_TIMEOUT: Duration = Duration::from_secs(5);
 const CONSUMER_POLL_TIMEOUT: Duration = Duration::from_millis(25);
+const WIPE_POLL_ATTEMPTS: usize = 50;
 
 /// Receiver operating mode selected via `--mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunMode {
     Usb,
     LanDev,
+    Quic,
 }
 
 /// Parsed command-line configuration for `modorid-desktop`.
@@ -44,8 +48,10 @@ pub struct CliConfig {
     pub host: String,
     pub port: u16,
     pub adb_serial: Option<String>,
+    pub pinned_key_hex: Option<String>,
     pub insecure_lan_dev_only: bool,
     pub smoke_loopback: bool,
+    pub smoke_quic_loopback: bool,
     pub help: bool,
 }
 
@@ -56,8 +62,10 @@ impl Default for CliConfig {
             host: DEFAULT_HOST.to_string(),
             port: DEFAULT_PORT,
             adb_serial: None,
+            pinned_key_hex: None,
             insecure_lan_dev_only: false,
             smoke_loopback: false,
+            smoke_quic_loopback: false,
             help: false,
         }
     }
@@ -91,6 +99,7 @@ pub struct ReceiverStats {
     pub input_sent: u64,
     pub bytes_received: u64,
     pub clean_disconnect: bool,
+    pub ephemeral_secrets_wiped: bool,
 }
 
 /// Encoded video frame placed into [`LatestFrameQueue`].
@@ -112,12 +121,14 @@ pub fn usage_text() -> &'static str {
         "Usage: modorid-desktop [OPTIONS]\n",
         "\n",
         "Options:\n",
-        "  --mode usb|lan-dev        Transport mode (default: usb)\n",
+        "  --mode usb|lan-dev|quic   Transport mode (default: usb)\n",
         "  --host <ip>               Target host IP (default: 127.0.0.1)\n",
-        "  --port <port>             Target TCP port 1..=65535 (default: 27183)\n",
+        "  --port <port>             Target TCP/UDP port 1..=65535 (default: 27183)\n",
         "  --adb-serial <serial>     Establish and clean up adb forward in usb mode\n",
+        "  --pinned-key-hex <hex>    64-hex-char peer Ed25519 public key (required for quic)\n",
         "  --insecure-lan-dev-only   Allow plaintext LAN dev mode (CON-04 opt-in)\n",
         "  --smoke-loopback          Run end-to-end TCP loopback self-test and exit\n",
+        "  --smoke-quic-loopback     Run end-to-end QUIC/TLS 1.3 loopback self-test and exit\n",
         "  -h, --help                Show this help message\n"
     )
 }
@@ -149,9 +160,10 @@ where
                 cfg.mode = match raw.as_str() {
                     "usb" => RunMode::Usb,
                     "lan-dev" => RunMode::LanDev,
+                    "quic" => RunMode::Quic,
                     other => {
                         return Err(DesktopError::InvalidArgs(format!(
-                            "unsupported --mode '{other}' (expected 'usb' or 'lan-dev')"
+                            "unsupported --mode '{other}' (expected 'usb', 'lan-dev', or 'quic')"
                         )));
                     }
                 };
@@ -180,11 +192,23 @@ where
                 validate_serial(&raw)?;
                 cfg.adb_serial = Some(raw);
             }
+            "--pinned-key-hex" => {
+                let raw = next_value("--pinned-key-hex", &mut iter)?;
+                if raw.is_empty() {
+                    return Err(DesktopError::InvalidArgs(
+                        "--pinned-key-hex must not be empty".into(),
+                    ));
+                }
+                cfg.pinned_key_hex = Some(raw);
+            }
             "--insecure-lan-dev-only" => {
                 cfg.insecure_lan_dev_only = true;
             }
             "--smoke-loopback" => {
                 cfg.smoke_loopback = true;
+            }
+            "--smoke-quic-loopback" => {
+                cfg.smoke_quic_loopback = true;
             }
             other => {
                 return Err(DesktopError::InvalidArgs(format!(
@@ -197,11 +221,52 @@ where
     Ok(cfg)
 }
 
+/// Parses and validates the target [`SocketAddr`] from CLI flags.
+pub fn build_quic_target_addr(cli: &CliConfig) -> Result<SocketAddr, DesktopError> {
+    if cli.port == 0 {
+        return Err(DesktopError::InvalidArgs(
+            "--port must be in 1..=65535".into(),
+        ));
+    }
+    let ip: IpAddr = cli
+        .host
+        .parse()
+        .map_err(|_| DesktopError::InvalidArgs(format!("invalid --host IP '{}'", cli.host)))?;
+    Ok(SocketAddr::new(ip, cli.port))
+}
+
+/// Builds a fail-closed [`PeerPinSet`] from `--pinned-key-hex` (`CON-04`, `T-02`).
+///
+/// Rejects missing, truncated, oversized, or non-hex Ed25519 keys with zero plaintext fallback.
+pub fn build_quic_pin_set(cli: &CliConfig) -> Result<PeerPinSet, DesktopError> {
+    let hex = cli.pinned_key_hex.as_deref().ok_or_else(|| {
+        DesktopError::InvalidArgs(
+            "--mode quic requires --pinned-key-hex <64-hex-char Ed25519 public key> (CON-04, T-02)"
+                .into(),
+        )
+    })?;
+    let key = decode_ed25519_hex(hex)?;
+    let pins = PeerPinSet::new([key]);
+    if pins.is_empty() {
+        return Err(DesktopError::InvalidArgs(
+            "pinned Ed25519 key set must not be empty".into(),
+        ));
+    }
+    Ok(pins)
+}
+
 /// Converts parsed CLI flags into a validated [`TcpTransportConfig`].
 ///
 /// Enforces fail-closed `CON-04` policy: non-loopback targets are refused unless
 /// `--mode lan-dev --insecure-lan-dev-only` is explicitly specified.
+/// `RunMode::Quic` is always refused here so QUIC never falls back to TCP.
 pub fn build_transport_config(cli: &CliConfig) -> Result<TcpTransportConfig, DesktopError> {
+    if cli.mode == RunMode::Quic {
+        return Err(DesktopError::InvalidArgs(
+            "--mode quic requires QUIC/TLS 1.3 transport; plaintext TCP config is refused (CON-04)"
+                .into(),
+        ));
+    }
     if cli.port == 0 {
         return Err(DesktopError::InvalidArgs(
             "--port must be in 1..=65535".into(),
@@ -226,20 +291,11 @@ pub fn build_transport_config(cli: &CliConfig) -> Result<TcpTransportConfig, Des
     Ok(cfg)
 }
 
-/// Runs the receiver loop over an established [`TcpSession`].
-///
-/// Incoming `CHANNEL_VIDEO` payloads are decoded with `modorid_protocol::decode_video_frame`,
-/// tracked through [`SpsPpsCache`], pushed into the 1-frame [`LatestFrameQueue`], and decoded on a
-/// dedicated blocking worker thread. When `shutdown_rx` turns `true`, sends
-/// `DisconnectNotice(USER_CLOSED)` cleanly before draining and closing the queue.
-pub async fn run_session(
-    session: Arc<TcpSession>,
+fn spawn_decoder_worker(
     mut decoder: Box<dyn VideoDecoder>,
-    queue: Arc<LatestFrameQueue<EncodedFrame>>,
-    mut shutdown_rx: watch::Receiver<bool>,
-) -> Result<ReceiverStats, DesktopError> {
-    let consumer_queue = Arc::clone(&queue);
-    let decoder_task = tokio::task::spawn_blocking(move || -> u64 {
+    consumer_queue: Arc<LatestFrameQueue<EncodedFrame>>,
+) -> tokio::task::JoinHandle<u64> {
+    tokio::task::spawn_blocking(move || -> u64 {
         let mut frames_decoded = 0u64;
         let mut configured: Option<(CodecId, u32, u32)> = None;
         let mut local_params = SpsPpsCache::new();
@@ -293,7 +349,59 @@ pub async fn run_session(
             tracing::debug!(error = %err, "video decoder flush returned error");
         }
         frames_decoded
+    })
+}
+
+fn enqueue_video_frame(
+    payload: &[u8],
+    sps_pps_cache: &mut SpsPpsCache,
+    last_dims: &mut (u32, u32),
+    queue: &LatestFrameQueue<EncodedFrame>,
+) -> Result<(), DesktopError> {
+    let video = decode_video_frame(payload)?;
+    let annex_b = video.payload().bytes().to_vec();
+    let sps_changed = sps_pps_cache.update_from_annex_b(&annex_b);
+    let sps_pps_config = if sps_pps_cache.is_ready() && (sps_changed || video.is_keyframe()) {
+        sps_pps_cache.build_config_annex_b()
+    } else {
+        None
+    };
+
+    let w = u32::from(video.width());
+    let h = u32::from(video.height());
+    let (width, height) = if w > 0 && h > 0 {
+        *last_dims = (w, h);
+        (w, h)
+    } else {
+        *last_dims
+    };
+
+    queue.push(EncodedFrame {
+        frame_id: video.frame_id(),
+        timestamp_us: video.timestamp_us(),
+        is_keyframe: video.is_keyframe(),
+        codec: video.codec_id(),
+        width,
+        height,
+        sps_pps_config,
+        payload: annex_b,
     });
+    Ok(())
+}
+
+/// Runs the receiver loop over an established [`TcpSession`].
+///
+/// Incoming `CHANNEL_VIDEO` payloads are decoded with `modorid_protocol::decode_video_frame`,
+/// tracked through [`SpsPpsCache`], pushed into the 1-frame [`LatestFrameQueue`], and decoded on a
+/// dedicated blocking worker thread. When `shutdown_rx` turns `true`, sends
+/// `DisconnectNotice(USER_CLOSED)` cleanly before draining and closing the queue.
+pub async fn run_session(
+    session: Arc<TcpSession>,
+    decoder: Box<dyn VideoDecoder>,
+    queue: Arc<LatestFrameQueue<EncodedFrame>>,
+    mut shutdown_rx: watch::Receiver<bool>,
+) -> Result<ReceiverStats, DesktopError> {
+    let decoder_task = spawn_decoder_worker(decoder, Arc::clone(&queue));
 
     let mut frames_received = 0u64;
     let mut bytes_received = 0u64;
@@ -323,46 +431,18 @@ pub async fn run_session(
                 msg_res = session.recv_message() => {
                     match msg_res {
                         Ok(Some(InboundMessage::Video(payload))) => {
-                            let video = match decode_video_frame(&payload) {
-                                Ok(v) => v,
-                                Err(err) => {
-                                    queue.close();
-                                    let _ = decoder_task.await;
-                                    return Err(DesktopError::Protocol(err));
-                                }
-                            };
+                            if let Err(err) = enqueue_video_frame(
+                                &payload,
+                                &mut sps_pps_cache,
+                                &mut last_dims,
+                                &queue,
+                            ) {
+                                queue.close();
+                                let _ = decoder_task.await;
+                                return Err(err);
+                            }
                             bytes_received += payload.len() as u64;
                             frames_received += 1;
-
-                            let annex_b = video.payload().bytes().to_vec();
-                            let sps_changed = sps_pps_cache.update_from_annex_b(&annex_b);
-                            let sps_pps_config = if sps_pps_cache.is_ready()
-                                && (sps_changed || video.is_keyframe())
-                            {
-                                sps_pps_cache.build_config_annex_b()
-                            } else {
-                                None
-                            };
-
-                            let w = u32::from(video.width());
-                            let h = u32::from(video.height());
-                            let (width, height) = if w > 0 && h > 0 {
-                                last_dims = (w, h);
-                                (w, h)
-                            } else {
-                                last_dims
-                            };
-
-                            queue.push(EncodedFrame {
-                                frame_id: video.frame_id(),
-                                timestamp_us: video.timestamp_us(),
-                                is_keyframe: video.is_keyframe(),
-                                codec: video.codec_id(),
-                                width,
-                                height,
-                                sps_pps_config,
-                                payload: annex_b,
-                            });
                         }
                         Ok(Some(InboundMessage::Control(payload))) => {
                             let ctrl = match decode_control_message(&payload) {
@@ -409,6 +489,104 @@ pub async fn run_session(
         input_sent: 0,
         bytes_received,
         clean_disconnect,
+        ephemeral_secrets_wiped: false,
+    })
+}
+
+/// Runs the receiver loop over an encrypted split-lane [`QuicSession`].
+///
+/// Consumes reassembled Lane A unreliable video datagrams via `session.video_receiver()`,
+/// feeds them into the shared [`LatestFrameQueue`] + [`SpsPpsCache`] + [`VideoDecoder`] worker,
+/// sends `DisconnectNotice(USER_CLOSED)` on shutdown, and reports `ephemeral_secrets_wiped`.
+pub async fn run_quic_session(
+    session: Arc<QuicSession>,
+    decoder: Box<dyn VideoDecoder>,
+    queue: Arc<LatestFrameQueue<EncodedFrame>>,
+    mut shutdown_rx: watch::Receiver<bool>,
+) -> Result<ReceiverStats, DesktopError> {
+    let decoder_task = spawn_decoder_worker(decoder, Arc::clone(&queue));
+    let mut video_rx = session.video_receiver();
+
+    let mut frames_received = 0u64;
+    let mut bytes_received = 0u64;
+    let mut clean_disconnect = false;
+    let mut sps_pps_cache = SpsPpsCache::new();
+    let mut last_dims = (0u32, 0u32);
+
+    if *shutdown_rx.borrow() {
+        clean_disconnect = session
+            .disconnect(DisconnectReason::USER_CLOSED)
+            .await
+            .is_ok();
+    } else {
+        loop {
+            tokio::select! {
+                changed = shutdown_rx.changed() => {
+                    if changed.is_err() || *shutdown_rx.borrow() {
+                        match session.disconnect(DisconnectReason::USER_CLOSED).await {
+                            Ok(()) => clean_disconnect = true,
+                            Err(err) => {
+                                tracing::debug!(error = %err, "failed to send QUIC DisconnectNotice");
+                            }
+                        }
+                        break;
+                    }
+                }
+                msg_res = video_rx.recv_video() => {
+                    match msg_res {
+                        Ok(Some(payload)) => {
+                            if let Err(err) = enqueue_video_frame(
+                                &payload,
+                                &mut sps_pps_cache,
+                                &mut last_dims,
+                                &queue,
+                            ) {
+                                queue.close();
+                                let _ = decoder_task.await;
+                                return Err(err);
+                            }
+                            bytes_received += payload.len() as u64;
+                            frames_received += 1;
+                        }
+                        Ok(None) => {
+                            clean_disconnect = session.stats().disconnect_reason
+                                == Some(DisconnectReason::USER_CLOSED);
+                            break;
+                        }
+                        Err(err) => {
+                            queue.close();
+                            let _ = decoder_task.await;
+                            return Err(DesktopError::Transport(err));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    queue.close();
+    let frames_decoded = decoder_task
+        .await
+        .map_err(|err| DesktopError::TaskJoin(err.to_string()))?;
+    let q_stats = queue.stats();
+
+    if session.is_closed() && !session.ephemeral_secrets_wiped() {
+        for _ in 0..WIPE_POLL_ATTEMPTS {
+            if session.ephemeral_secrets_wiped() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+
+    Ok(ReceiverStats {
+        frames_received,
+        frames_decoded,
+        frames_dropped: q_stats.dropped,
+        input_sent: 0,
+        bytes_received,
+        clean_disconnect,
+        ephemeral_secrets_wiped: session.ephemeral_secrets_wiped(),
     })
 }
 
@@ -647,5 +825,155 @@ pub async fn run_smoke_loopback() -> Result<ReceiverStats, DesktopError> {
 
     stats.input_sent = input_sent;
     stats.clean_disconnect = stats.clean_disconnect && disconnect_reason == Some(DisconnectReason::USER_CLOSED);
+    Ok(stats)
+}
+
+fn build_smoke_quic_video_packets() -> Result<Vec<Vec<u8>>, DesktopError> {
+    let mut packets = build_smoke_video_packets()?;
+    let mut large_p_frame = vec![0xA5u8; SMOKE_QUIC_LARGE_FRAME_LEN];
+    large_p_frame[..6].copy_from_slice(&[0, 0, 0, 1, 0x41, 0x9A]);
+    packets.push(encode_video_frame(VideoFrameInput {
+        frame_id: 5,
+        timestamp_us: 66_666,
+        is_keyframe: false,
+        codec_id: CodecId::H264,
+        flags: VideoFlags::empty(),
+        width: SMOKE_WIDTH,
+        height: SMOKE_HEIGHT,
+        fragment_index: 0,
+        fragment_count: 1,
+        payload: &large_p_frame,
+    })?);
+    Ok(packets)
+}
+
+/// Runs a full in-process encrypted split-lane QUIC/TLS 1.3 loopback smoke test verifying:
+/// 1. Mutual pinned-Ed25519 TLS 1.3 (`ALPN = modorid/1`) and post-TLS X25519 handshake on `127.0.0.1:0`
+/// 2. Synthetic H.264 Annex-B SPS/PPS + IDR + P-frame + multi-fragment (`2,560 B`) Lane A datagram streaming
+/// 3. Edge-to-edge `InputPacket` events over Lane B reliable stream
+/// 4. Clean `DisconnectNotice(USER_CLOSED)` teardown and `ephemeral_secrets_wiped == true` on both peers
+pub async fn run_smoke_quic_loopback() -> Result<ReceiverStats, DesktopError> {
+    let server_identity = DeviceIdentity::generate()?;
+    let client_identity = DeviceIdentity::generate()?;
+    let server_pins = PeerPinSet::new([client_identity.public_key_bytes()]);
+    let client_pins = PeerPinSet::new([server_identity.public_key_bytes()]);
+
+    let loopback_any = SocketAddr::from(([127, 0, 0, 1], 0));
+    let server = QuicServer::bind(loopback_any, server_identity, server_pins)?;
+    let server_addr = server.local_addr()?;
+
+    let video_packets = build_smoke_quic_video_packets()?;
+    let expected_frames = video_packets.len() as u64;
+
+    let server_task = tokio::spawn(async move {
+        let srv_session = tokio::time::timeout(SMOKE_TIMEOUT, server.accept_session())
+            .await
+            .map_err(|_| DesktopError::SmokeFailed("timed out accepting QUIC client".into()))??;
+
+        for frame_bytes in video_packets {
+            srv_session.send_video(frame_bytes).await?;
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+
+        let mut inputs_received = 0u64;
+        while let Some(bytes) = srv_session.recv_input().await {
+            let _ = decode_input_packet(&bytes)?;
+            inputs_received += 1;
+        }
+
+        let wait_start = tokio::time::Instant::now();
+        while wait_start.elapsed() < SMOKE_TIMEOUT
+            && (!srv_session.is_closed() || !srv_session.ephemeral_secrets_wiped())
+        {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+
+        let srv_stats = srv_session.stats();
+        let wiped = srv_session.ephemeral_secrets_wiped();
+        server.close();
+        Ok::<(u64, u64, Option<DisconnectReason>, bool), DesktopError>((
+            inputs_received,
+            srv_stats.datagrams_sent,
+            srv_stats.disconnect_reason,
+            wiped,
+        ))
+    });
+
+    let session = QuicSession::connect(loopback_any, server_addr, client_identity, client_pins)
+        .await?;
+
+    let queue = Arc::new(LatestFrameQueue::new());
+    let decoder: Box<dyn VideoDecoder> = Box::new(NullTestDecoder::new());
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    let session_task = tokio::spawn(run_quic_session(
+        Arc::clone(&session),
+        decoder,
+        Arc::clone(&queue),
+        shutdown_rx,
+    ));
+
+    let input_packets = build_smoke_input_packets()?;
+    let mut input_sent = 0u64;
+    for packet in input_packets {
+        session.send_input(packet).await?;
+        input_sent += 1;
+    }
+
+    let wait_start = tokio::time::Instant::now();
+    while wait_start.elapsed() < SMOKE_TIMEOUT {
+        let q_stats = queue.stats();
+        if q_stats.enqueued >= expected_frames
+            && q_stats.delivered >= 1
+            && q_stats.delivered + q_stats.dropped >= q_stats.enqueued
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let _ = shutdown_tx.send(true);
+
+    let mut stats = tokio::time::timeout(SMOKE_TIMEOUT, session_task)
+        .await
+        .map_err(|_| DesktopError::SmokeFailed("timed out waiting for QUIC session task".into()))?
+        .map_err(|err| DesktopError::TaskJoin(err.to_string()))??;
+
+    let (inputs_received, datagrams_sent, server_reason, server_wiped) =
+        tokio::time::timeout(SMOKE_TIMEOUT, server_task)
+            .await
+            .map_err(|_| DesktopError::SmokeFailed("timed out waiting for QUIC mock server".into()))?
+            .map_err(|err| DesktopError::TaskJoin(err.to_string()))??;
+
+    if datagrams_sent <= expected_frames {
+        return Err(DesktopError::SmokeFailed(format!(
+            "expected multi-fragment Lane A datagrams (> {expected_frames}), got {datagrams_sent}"
+        )));
+    }
+    if inputs_received != input_sent {
+        return Err(DesktopError::SmokeFailed(format!(
+            "QUIC server received {inputs_received} input packets, expected {input_sent}"
+        )));
+    }
+    if server_reason != Some(DisconnectReason::USER_CLOSED) {
+        return Err(DesktopError::SmokeFailed(format!(
+            "expected server DisconnectReason::USER_CLOSED, got {server_reason:?}"
+        )));
+    }
+    if !server_wiped {
+        return Err(DesktopError::SmokeFailed(
+            "QUIC server ephemeral secrets were not wiped".into(),
+        ));
+    }
+    if !session.ephemeral_secrets_wiped() || !stats.ephemeral_secrets_wiped {
+        return Err(DesktopError::SmokeFailed(
+            "QUIC client ephemeral secrets were not wiped".into(),
+        ));
+    }
+
+    stats.input_sent = input_sent;
+    stats.clean_disconnect =
+        stats.clean_disconnect && server_reason == Some(DisconnectReason::USER_CLOSED);
     Ok(stats)
 }
