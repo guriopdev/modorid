@@ -7,20 +7,19 @@ updated: 2026-12-19
 ## Current Position
 
 **Milestone:** Modorid v1.0 Beta
-**Phase:** 3 - BLE Discovery & Wi-Fi Direct (Code Verified 12/12; ⏳ HW Checks Open) → Phase 4
-**Status:** phase 3 automated verification passed (`.gsd/phases/3/VERIFICATION.md`); ready to merge/push and execute Phase 4
-**Branch:** `feat/level-3-ble-wifidirect` (5 commits ahead of `main` @ `v0.2.0-level2-code`: `8003d9a`, `cae82f6`, `9fd9116`, `222f587`, `20e3260`)
-**Plan:** 5/5 Phase 3 plans complete; 5/5 Phase 4 plans ready in `.gsd/phases/4/`
+**Phase:** 4 - Biometric Gate, Dark Screen & Logs (Code Verified 18/18; ⏳ HW Checks Open) → Phase 5
+**Status:** phase 4 automated verification passed (`.gsd/phases/4/VERIFICATION.md`); ready to merge/push and execute Phase 5
+**Branch:** `feat/level-4-security-ux` (5 commits ahead of `main` @ `v0.3.0-level3-code`: `5116174`, `ad9fcad`, `f724a6b`, `2aa4782`, `334f4bf`)
+**Plan:** 5/5 Phase 4 plans complete; 4/4 Phase 5 plans ready in `.gsd/phases/5/`
 
 ## Last Action
 
-Merged Phase 2 into `main` (`v0.2.0-level2-code`) and pushed to `origin`. Executed all 5 Phase 3 plans (`android-app/`, `modorid-discovery`, Java↔Rust BLE interop, strict-CSP Connect UI), verified `node --check` + `--smoke-quic-loopback`, and passed independent `gsd-verifier` (12/12 automated must-haves).
+Merged Phase 3 into `main` (`v0.3.0-level3-code`) and pushed to `origin`. Executed all 5 Phase 4 plans (`modorid-logging`, `DarkScreenController`, `BiometricSessionGate`, `ClipboardSyncPolicy`, `modorid-tauri` fail-closed gating, strict-CSP Security & Privacy UI), verified `node --check` + `--smoke-quic-loopback`, and passed independent `gsd-verifier` (18/18 automated must-haves).
 
 ## Next Steps
 
-1. Commit `.gsd/phases/3/` + updated tracking docs, merge `feat/level-3-ble-wifidirect` → `main` (`v0.3.0-level3-code`), push to `origin`.
-2. Create `feat/level-4-security-ux` off `main`, execute Phase 4 plans (5 plans across 3 waves), verify, merge & push.
-3. Plan & execute Phase 5 (CI/CD, Signing & Beta Release), verify, merge & push.
+1. Commit `.gsd/phases/4/` + updated tracking docs, merge `feat/level-4-security-ux` → `main` (`v0.4.0-level4-code`), push to `origin`.
+2. Create `chore/level-5-release-pipeline` off `main`, execute Phase 5 plans (4 plans across 3 waves), verify, merge & push.
 
 ## Active Decisions
 
