@@ -7,6 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 
 use modorid_core::renderer::validate_nv12_shader;
+use modorid_discovery::{FallbackReason, LaneSecurityPolicy, TransportLane};
 use modorid_protocol::PROTOCOL_VERSION;
 use modorid_transport::tcp::{validate_security, TcpTransportConfig};
 use modorid_transport::{TransportError, TransportSecurityMode};
@@ -52,6 +53,103 @@ impl From<TransportSecurityMode> for SessionSecurityMode {
     }
 }
 
+impl From<SessionSecurityMode> for TransportSecurityMode {
+    fn from(mode: SessionSecurityMode) -> Self {
+        match mode {
+            SessionSecurityMode::LoopbackOnly => Self::LoopbackOnly,
+            SessionSecurityMode::InsecureLanDevOnly => Self::InsecureLanDevOnly,
+            SessionSecurityMode::Tls13Pinned => Self::Tls13Pinned,
+        }
+    }
+}
+
+/// BLE proximity discovery lifecycle state exposed to the desktop UI shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscoveryScanState {
+    Idle,
+    Scanning,
+    PeerFound,
+    Unavailable,
+}
+
+/// Serializable carrier lane exposed in [`DiscoveryStatusDto`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportLaneDto {
+    WifiDirectP2p,
+    LanFallback,
+    UsbLoopback,
+}
+
+impl From<TransportLane> for TransportLaneDto {
+    fn from(lane: TransportLane) -> Self {
+        match lane {
+            TransportLane::WifiDirectP2p => Self::WifiDirectP2p,
+            TransportLane::LanFallback => Self::LanFallback,
+            TransportLane::UsbLoopback => Self::UsbLoopback,
+        }
+    }
+}
+
+impl From<TransportLaneDto> for TransportLane {
+    fn from(lane: TransportLaneDto) -> Self {
+        match lane {
+            TransportLaneDto::WifiDirectP2p => Self::WifiDirectP2p,
+            TransportLaneDto::LanFallback => Self::LanFallback,
+            TransportLaneDto::UsbLoopback => Self::UsbLoopback,
+        }
+    }
+}
+
+/// Allowlisted non-PII reason explaining why Wi-Fi Direct fell back to LAN (`T-08`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FallbackReasonDto {
+    None,
+    WifiDirectDisabled,
+    WifiDirectUnsupported,
+    HotspotActive,
+    ChannelMatchUnsupported,
+    ProbeTimeout,
+    P2pGroupFailed,
+}
+
+impl From<FallbackReason> for FallbackReasonDto {
+    fn from(reason: FallbackReason) -> Self {
+        match reason {
+            FallbackReason::None => Self::None,
+            FallbackReason::WifiDirectDisabled => Self::WifiDirectDisabled,
+            FallbackReason::WifiDirectUnsupported => Self::WifiDirectUnsupported,
+            FallbackReason::HotspotActive => Self::HotspotActive,
+            FallbackReason::ChannelMatchUnsupported => Self::ChannelMatchUnsupported,
+            FallbackReason::ProbeTimeout => Self::ProbeTimeout,
+            FallbackReason::P2pGroupFailed => Self::P2pGroupFailed,
+        }
+    }
+}
+
+/// Minimal non-PII discovered peer descriptor (no email, device name, MAC, IP, or secret).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredPeerDto {
+    pub peer_id: String,
+    pub rotating_hash_hex: String,
+    pub short_token_id: String,
+    pub rssi_dbm: Option<i16>,
+    pub lane: TransportLaneDto,
+    pub security_mode: SessionSecurityMode,
+}
+
+/// Minimal non-PII discovery and lane snapshot returned to the desktop UI shell (`CON-02`, `T-08`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveryStatusDto {
+    pub scan_state: DiscoveryScanState,
+    pub peer: Option<DiscoveredPeerDto>,
+    pub fallback_reason: FallbackReasonDto,
+    pub active_lane: Option<TransportLaneDto>,
+    pub protocol_version: u16,
+}
+
 /// Minimal session status snapshot returned to the desktop UI shell (no host/IP/secrets/PII).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionStatus {
@@ -77,6 +175,12 @@ pub enum CommandError {
     },
     #[error("NV12 shader validation failed: {0}")]
     ShaderValidationFailed(String),
+    #[error("discovered peer not found")]
+    PeerNotFound,
+    #[error(
+        "refusing plaintext or non-pinned Wi-Fi Direct/LAN fallback; TLS 1.3 pinned required (CON-04)"
+    )]
+    PlaintextFallbackRefused,
     #[error("session controller state lock poisoned")]
     StatePoisoned,
     #[error("transport error: {0}")]
@@ -96,6 +200,10 @@ impl From<TransportError> for CommandError {
 struct SessionState {
     state: SessionLifecycleState,
     target_mode: Option<SessionSecurityMode>,
+    scan_state: DiscoveryScanState,
+    discovered_peer: Option<DiscoveredPeerDto>,
+    fallback_reason: FallbackReasonDto,
+    active_lane: Option<TransportLaneDto>,
 }
 
 impl SessionState {
@@ -103,6 +211,10 @@ impl SessionState {
         Self {
             state: SessionLifecycleState::Idle,
             target_mode: None,
+            scan_state: DiscoveryScanState::Idle,
+            discovered_peer: None,
+            fallback_reason: FallbackReasonDto::None,
+            active_lane: None,
         }
     }
 
@@ -111,6 +223,16 @@ impl SessionState {
             state: self.state,
             protocol_version: PROTOCOL_VERSION,
             target_mode: self.target_mode,
+        }
+    }
+
+    fn to_discovery_status(&self) -> DiscoveryStatusDto {
+        DiscoveryStatusDto {
+            scan_state: self.scan_state,
+            peer: self.discovered_peer.clone(),
+            fallback_reason: self.fallback_reason,
+            active_lane: self.active_lane,
+            protocol_version: PROTOCOL_VERSION,
         }
     }
 }
@@ -171,6 +293,7 @@ impl SessionController {
             // Phase 3 invokes `session.disconnect(DisconnectReason::USER_CLOSED)` before Idle.
             guard.state = SessionLifecycleState::Idle;
             guard.target_mode = None;
+            guard.active_lane = None;
         }
         Ok(guard.to_status())
     }
@@ -181,6 +304,106 @@ impl SessionController {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .to_status()
+    }
+
+    /// Transitions BLE discovery from `Idle` to `Scanning` while no session is active.
+    pub fn start_ble_scan(&self) -> Result<DiscoveryStatusDto, CommandError> {
+        let mut guard = self.state.lock().map_err(|_| CommandError::StatePoisoned)?;
+        if guard.state != SessionLifecycleState::Idle
+            || guard.scan_state != DiscoveryScanState::Idle
+        {
+            return Err(CommandError::InvalidStateTransition {
+                current: guard.state,
+                action: "start_ble_scan".to_string(),
+            });
+        }
+        guard.scan_state = DiscoveryScanState::Scanning;
+        guard.discovered_peer = None;
+        guard.fallback_reason = FallbackReasonDto::None;
+        guard.active_lane = None;
+        Ok(guard.to_discovery_status())
+    }
+
+    /// Idempotently stops BLE discovery, resetting `Scanning` or `PeerFound` back to `Idle`.
+    pub fn stop_ble_scan(&self) -> Result<DiscoveryStatusDto, CommandError> {
+        let mut guard = self.state.lock().map_err(|_| CommandError::StatePoisoned)?;
+        if matches!(
+            guard.scan_state,
+            DiscoveryScanState::Scanning | DiscoveryScanState::PeerFound
+        ) {
+            guard.scan_state = DiscoveryScanState::Idle;
+            guard.discovered_peer = None;
+            guard.fallback_reason = FallbackReasonDto::None;
+            if guard.state == SessionLifecycleState::Idle {
+                guard.active_lane = None;
+            }
+        }
+        Ok(guard.to_discovery_status())
+    }
+
+    /// Returns the current non-PII discovery and transport lane snapshot.
+    pub fn get_discovery_status(&self) -> DiscoveryStatusDto {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .to_discovery_status()
+    }
+
+    /// Rust-internal hook recording a cryptographically verified peer from `modorid-discovery`.
+    ///
+    /// Intentionally NOT exposed as a `#[tauri::command]` so untrusted frontend JS cannot forge
+    /// peers. Enforces `CON-04` via [`LaneSecurityPolicy::validate`] before mutating state.
+    pub fn record_discovered_peer(
+        &self,
+        peer: DiscoveredPeerDto,
+        fallback_reason: FallbackReasonDto,
+    ) -> Result<DiscoveryStatusDto, CommandError> {
+        LaneSecurityPolicy::validate(peer.lane.into(), peer.security_mode.into())
+            .map_err(|_| CommandError::PlaintextFallbackRefused)?;
+
+        let mut guard = self.state.lock().map_err(|_| CommandError::StatePoisoned)?;
+        if guard.state != SessionLifecycleState::Idle
+            || !matches!(
+                guard.scan_state,
+                DiscoveryScanState::Scanning | DiscoveryScanState::PeerFound
+            )
+        {
+            return Err(CommandError::InvalidStateTransition {
+                current: guard.state,
+                action: "record_discovered_peer".to_string(),
+            });
+        }
+        guard.scan_state = DiscoveryScanState::PeerFound;
+        guard.discovered_peer = Some(peer);
+        guard.fallback_reason = fallback_reason;
+        Ok(guard.to_discovery_status())
+    }
+
+    /// Validates peer identity, `CON-04` lane policy, and NV12 shader integrity, transitioning
+    /// `Idle -> Connecting` on the discovered peer's encrypted carrier lane.
+    pub fn connect_discovered_peer(&self, peer_id: &str) -> Result<SessionStatus, CommandError> {
+        let mut guard = self.state.lock().map_err(|_| CommandError::StatePoisoned)?;
+        if guard.state != SessionLifecycleState::Idle {
+            return Err(CommandError::InvalidStateTransition {
+                current: guard.state,
+                action: "connect_discovered_peer".to_string(),
+            });
+        }
+        let peer = guard
+            .discovered_peer
+            .as_ref()
+            .filter(|candidate| candidate.peer_id == peer_id)
+            .ok_or(CommandError::PeerNotFound)?
+            .clone();
+
+        LaneSecurityPolicy::validate(peer.lane.into(), peer.security_mode.into())
+            .map_err(|_| CommandError::PlaintextFallbackRefused)?;
+        validate_nv12_shader().map_err(CommandError::ShaderValidationFailed)?;
+
+        guard.state = SessionLifecycleState::Connecting;
+        guard.target_mode = Some(peer.security_mode);
+        guard.active_lane = Some(peer.lane);
+        Ok(guard.to_status())
     }
 }
 
@@ -208,7 +431,9 @@ fn parse_target_addr(host: &str, port: u16) -> Result<SocketAddr, CommandError> 
 
 #[cfg(feature = "tauri-app")]
 mod tauri_bridge {
-    use super::{CommandError, SessionController, SessionStatus, StartSessionRequest};
+    use super::{
+        CommandError, DiscoveryStatusDto, SessionController, SessionStatus, StartSessionRequest,
+    };
 
     #[tauri::command]
     fn start_session(
@@ -230,6 +455,33 @@ mod tauri_bridge {
         controller.get_session_status()
     }
 
+    #[tauri::command]
+    fn start_ble_scan(
+        controller: tauri::State<'_, SessionController>,
+    ) -> Result<DiscoveryStatusDto, CommandError> {
+        controller.start_ble_scan()
+    }
+
+    #[tauri::command]
+    fn stop_ble_scan(
+        controller: tauri::State<'_, SessionController>,
+    ) -> Result<DiscoveryStatusDto, CommandError> {
+        controller.stop_ble_scan()
+    }
+
+    #[tauri::command]
+    fn get_discovery_status(controller: tauri::State<'_, SessionController>) -> DiscoveryStatusDto {
+        controller.get_discovery_status()
+    }
+
+    #[tauri::command]
+    fn connect_discovered_peer(
+        controller: tauri::State<'_, SessionController>,
+        peer_id: String,
+    ) -> Result<SessionStatus, CommandError> {
+        controller.connect_discovered_peer(&peer_id)
+    }
+
     /// Starts the Tauri v2 desktop application window (requires `build.rs` + `tauri-build` in Phase 3/4).
     pub fn run() {
         tauri::Builder::default()
@@ -237,7 +489,11 @@ mod tauri_bridge {
             .invoke_handler(tauri::generate_handler![
                 start_session,
                 stop_session,
-                get_session_status
+                get_session_status,
+                start_ble_scan,
+                stop_ble_scan,
+                get_discovery_status,
+                connect_discovered_peer
             ])
             .run(tauri::generate_context!())
             .expect("failed to run Modorid Tauri application");
@@ -398,5 +654,327 @@ mod tests {
         assert_eq!(obj["target_mode"], "loopback_only");
         assert!(!json_text.contains("127.0.0.1"));
         assert!(!json_text.contains("27183"));
+    }
+
+    fn sample_peer(lane: TransportLaneDto, security_mode: SessionSecurityMode) -> DiscoveredPeerDto {
+        DiscoveredPeerDto {
+            peer_id: "peer-01".to_string(),
+            rotating_hash_hex: "0f0871d250da260d".to_string(),
+            short_token_id: "0f08-260d".to_string(),
+            rssi_dbm: Some(-54),
+            lane,
+            security_mode,
+        }
+    }
+
+    #[test]
+    fn discovery_start_record_connect_stop_lifecycle() {
+        let controller = SessionController::new();
+        let initial = controller.get_discovery_status();
+        assert_eq!(initial.scan_state, DiscoveryScanState::Idle);
+        assert_eq!(initial.peer, None);
+        assert_eq!(initial.fallback_reason, FallbackReasonDto::None);
+        assert_eq!(initial.active_lane, None);
+        assert_eq!(initial.protocol_version, PROTOCOL_VERSION);
+
+        let scanning = controller.start_ble_scan().expect("scan starts from idle");
+        assert_eq!(scanning.scan_state, DiscoveryScanState::Scanning);
+        assert_eq!(scanning.peer, None);
+        assert_eq!(scanning.active_lane, None);
+
+        let peer = sample_peer(
+            TransportLaneDto::WifiDirectP2p,
+            SessionSecurityMode::Tls13Pinned,
+        );
+        let found = controller
+            .record_discovered_peer(peer.clone(), FallbackReasonDto::None)
+            .expect("valid TLS 1.3 peer is recorded");
+        assert_eq!(found.scan_state, DiscoveryScanState::PeerFound);
+        assert_eq!(found.peer, Some(peer));
+        assert_eq!(found.fallback_reason, FallbackReasonDto::None);
+        assert_eq!(found.active_lane, None);
+
+        let connecting = controller
+            .connect_discovered_peer("peer-01")
+            .expect("connect succeeds for matched TLS 1.3 peer");
+        assert_eq!(connecting.state, SessionLifecycleState::Connecting);
+        assert_eq!(connecting.target_mode, Some(SessionSecurityMode::Tls13Pinned));
+        assert_eq!(
+            controller.get_discovery_status().active_lane,
+            Some(TransportLaneDto::WifiDirectP2p)
+        );
+
+        let stopped = controller.stop_session().expect("stop succeeds");
+        assert_eq!(stopped.state, SessionLifecycleState::Idle);
+        assert_eq!(stopped.target_mode, None);
+        assert_eq!(controller.get_discovery_status().active_lane, None);
+
+        let scan_stopped = controller.stop_ble_scan().expect("stop_ble_scan succeeds");
+        assert_eq!(scan_stopped.scan_state, DiscoveryScanState::Idle);
+        assert_eq!(scan_stopped.peer, None);
+        assert_eq!(scan_stopped.fallback_reason, FallbackReasonDto::None);
+        assert_eq!(
+            controller.stop_ble_scan().expect("repeated stop is idempotent"),
+            scan_stopped
+        );
+    }
+
+    #[test]
+    fn connect_discovered_peer_rejects_mismatch_and_invalid_transitions() {
+        let controller = SessionController::new();
+        assert_eq!(
+            controller
+                .connect_discovered_peer("peer-01")
+                .expect_err("cannot connect without a discovered peer"),
+            CommandError::PeerNotFound
+        );
+
+        let peer = sample_peer(
+            TransportLaneDto::LanFallback,
+            SessionSecurityMode::Tls13Pinned,
+        );
+        assert_eq!(
+            controller
+                .record_discovered_peer(peer.clone(), FallbackReasonDto::HotspotActive)
+                .expect_err("cannot record peer while scan is idle"),
+            CommandError::InvalidStateTransition {
+                current: SessionLifecycleState::Idle,
+                action: "record_discovered_peer".to_string(),
+            }
+        );
+
+        controller.start_ble_scan().expect("scan starts");
+        assert_eq!(
+            controller
+                .start_ble_scan()
+                .expect_err("double scan must fail"),
+            CommandError::InvalidStateTransition {
+                current: SessionLifecycleState::Idle,
+                action: "start_ble_scan".to_string(),
+            }
+        );
+
+        let recorded = controller
+            .record_discovered_peer(peer, FallbackReasonDto::HotspotActive)
+            .expect("peer recorded");
+        assert_eq!(recorded.fallback_reason, FallbackReasonDto::HotspotActive);
+
+        assert_eq!(
+            controller
+                .connect_discovered_peer("wrong-peer")
+                .expect_err("mismatched peer_id must fail"),
+            CommandError::PeerNotFound
+        );
+        assert_eq!(
+            controller.get_session_status().state,
+            SessionLifecycleState::Idle
+        );
+        assert_eq!(controller.get_discovery_status().active_lane, None);
+
+        controller
+            .connect_discovered_peer("peer-01")
+            .expect("matching peer connects");
+        assert_eq!(
+            controller
+                .connect_discovered_peer("peer-01")
+                .expect_err("second connect while connecting must fail"),
+            CommandError::InvalidStateTransition {
+                current: SessionLifecycleState::Connecting,
+                action: "connect_discovered_peer".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn record_and_connect_refuse_plaintext_on_non_loopback_lanes_con04() {
+        let controller = SessionController::new();
+        controller.start_ble_scan().expect("scan starts");
+
+        for (lane, mode) in [
+            (
+                TransportLaneDto::WifiDirectP2p,
+                SessionSecurityMode::InsecureLanDevOnly,
+            ),
+            (
+                TransportLaneDto::WifiDirectP2p,
+                SessionSecurityMode::LoopbackOnly,
+            ),
+            (
+                TransportLaneDto::LanFallback,
+                SessionSecurityMode::InsecureLanDevOnly,
+            ),
+            (
+                TransportLaneDto::LanFallback,
+                SessionSecurityMode::LoopbackOnly,
+            ),
+            (
+                TransportLaneDto::UsbLoopback,
+                SessionSecurityMode::InsecureLanDevOnly,
+            ),
+        ] {
+            let err = controller
+                .record_discovered_peer(sample_peer(lane, mode), FallbackReasonDto::None)
+                .expect_err("CON-04 must reject non-TLS non-loopback or insecure peers");
+            assert_eq!(err, CommandError::PlaintextFallbackRefused);
+        }
+
+        let after_refusals = controller.get_discovery_status();
+        assert_eq!(after_refusals.scan_state, DiscoveryScanState::Scanning);
+        assert_eq!(after_refusals.peer, None);
+        assert_eq!(after_refusals.active_lane, None);
+
+        // Defense-in-depth: even if state already held a non-TLS Wi-Fi Direct or LAN peer,
+        // connect_discovered_peer independently refuses it without mutating state.
+        for lane in [
+            TransportLaneDto::WifiDirectP2p,
+            TransportLaneDto::LanFallback,
+        ] {
+            let controller = SessionController::new();
+            {
+                let mut guard = controller.state.lock().expect("lock succeeds");
+                guard.scan_state = DiscoveryScanState::PeerFound;
+                guard.discovered_peer = Some(sample_peer(
+                    lane,
+                    SessionSecurityMode::InsecureLanDevOnly,
+                ));
+            }
+            assert_eq!(
+                controller
+                    .connect_discovered_peer("peer-01")
+                    .expect_err("connect must enforce CON-04"),
+                CommandError::PlaintextFallbackRefused
+            );
+            assert_eq!(
+                controller.get_session_status().state,
+                SessionLifecycleState::Idle
+            );
+            assert_eq!(controller.get_discovery_status().active_lane, None);
+        }
+    }
+
+    #[test]
+    fn discovery_dto_conversions_cover_all_variants() {
+        assert_eq!(
+            TransportLaneDto::from(TransportLane::WifiDirectP2p),
+            TransportLaneDto::WifiDirectP2p
+        );
+        assert_eq!(
+            TransportLaneDto::from(TransportLane::LanFallback),
+            TransportLaneDto::LanFallback
+        );
+        assert_eq!(
+            TransportLaneDto::from(TransportLane::UsbLoopback),
+            TransportLaneDto::UsbLoopback
+        );
+        assert_eq!(
+            FallbackReasonDto::from(FallbackReason::None),
+            FallbackReasonDto::None
+        );
+        assert_eq!(
+            FallbackReasonDto::from(FallbackReason::WifiDirectDisabled),
+            FallbackReasonDto::WifiDirectDisabled
+        );
+        assert_eq!(
+            FallbackReasonDto::from(FallbackReason::WifiDirectUnsupported),
+            FallbackReasonDto::WifiDirectUnsupported
+        );
+        assert_eq!(
+            FallbackReasonDto::from(FallbackReason::HotspotActive),
+            FallbackReasonDto::HotspotActive
+        );
+        assert_eq!(
+            FallbackReasonDto::from(FallbackReason::ChannelMatchUnsupported),
+            FallbackReasonDto::ChannelMatchUnsupported
+        );
+        assert_eq!(
+            FallbackReasonDto::from(FallbackReason::ProbeTimeout),
+            FallbackReasonDto::ProbeTimeout
+        );
+        assert_eq!(
+            FallbackReasonDto::from(FallbackReason::P2pGroupFailed),
+            FallbackReasonDto::P2pGroupFailed
+        );
+    }
+
+    #[test]
+    fn discovery_status_dto_json_omits_pii_and_secrets() {
+        let controller = SessionController::new();
+        controller.start_ble_scan().expect("scan starts");
+        controller
+            .record_discovered_peer(
+                sample_peer(
+                    TransportLaneDto::LanFallback,
+                    SessionSecurityMode::Tls13Pinned,
+                ),
+                FallbackReasonDto::WifiDirectDisabled,
+            )
+            .expect("peer recorded");
+        controller
+            .connect_discovered_peer("peer-01")
+            .expect("connect succeeds");
+
+        let status = controller.get_discovery_status();
+        let json_text = serde_json::to_string(&status).expect("discovery status serializes");
+        let value: serde_json::Value =
+            serde_json::from_str(&json_text).expect("JSON parses cleanly");
+        let obj = value.as_object().expect("status must be a JSON object");
+
+        let top_keys: BTreeSet<&str> = obj.keys().map(String::as_str).collect();
+        let expected_top: BTreeSet<&str> = [
+            "active_lane",
+            "fallback_reason",
+            "peer",
+            "protocol_version",
+            "scan_state",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(top_keys, expected_top);
+
+        let peer_obj = obj["peer"].as_object().expect("peer must be a JSON object");
+        let peer_keys: BTreeSet<&str> = peer_obj.keys().map(String::as_str).collect();
+        let expected_peer: BTreeSet<&str> = [
+            "lane",
+            "peer_id",
+            "rotating_hash_hex",
+            "rssi_dbm",
+            "security_mode",
+            "short_token_id",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(peer_keys, expected_peer);
+
+        let forbidden_keys = [
+            "email",
+            "mac",
+            "mac_address",
+            "ip",
+            "ip_address",
+            "host",
+            "port",
+            "secret",
+            "ble_secret",
+            "token",
+            "oauth_token",
+            "access_token",
+            "refresh_token",
+            "device_name",
+            "name",
+        ];
+        for key in forbidden_keys {
+            assert!(!top_keys.contains(key), "forbidden top-level key: {key}");
+            assert!(!peer_keys.contains(key), "forbidden peer key: {key}");
+        }
+
+        assert_eq!(obj["scan_state"], "peer_found");
+        assert_eq!(obj["active_lane"], "lan_fallback");
+        assert_eq!(obj["fallback_reason"], "wifi_direct_disabled");
+        assert_eq!(peer_obj["security_mode"], "tls13_pinned");
+        assert_eq!(peer_obj["short_token_id"], "0f08-260d");
+        assert!(!json_text.contains('@'));
+        assert!(!json_text.contains("fe80::"));
+        assert!(!json_text.contains("192.168."));
+        assert!(!json_text.contains("127.0.0.1"));
     }
 }

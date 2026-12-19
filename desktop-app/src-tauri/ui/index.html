@@ -7,21 +7,217 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
     >
-    <title>Modorid</title>
+    <title>Modorid — Encrypted Continuity Connect</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>Modorid</h1>
-      <p><strong>Level 1 Status:</strong> Tauri v2 command-bridge scaffold active.</p>
-      <p>
-        For Level 1 core mirroring verification, run the CLI desktop receiver in loopback or USB
-        <code>adb forward</code> mode (for example, <code>modorid-desktop --smoke-loopback</code>).
-      </p>
-      <p>
-        Full WebView2 Connect UI, pairing status, biometric gating, and log export controls are
-        scheduled for Phases 3 and 4. Cryptographic keys, TLS termination, and protocol decoding
-        remain exclusively in the Rust backend.
-      </p>
-    </main>
+    <div class="ambient ambient-a" aria-hidden="true"></div>
+    <div class="ambient ambient-b" aria-hidden="true"></div>
+
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span class="mark-screen"></span>
+            <span class="mark-phone"></span>
+          </div>
+          <div class="brand-copy">
+            <div class="brand-title-row">
+              <h1>Modorid</h1>
+              <span class="tag-version">v0.3 · Level 3</span>
+            </div>
+            <p class="brand-subtitle">Encrypted Continuity Mirroring</p>
+          </div>
+        </div>
+        <div class="header-status">
+          <span class="pill pill-secure" id="header-security-pill">
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span>TLS 1.3 · Pinned Ed25519</span>
+          </span>
+          <span class="pill pill-idle" id="session-state-pill">Idle</span>
+        </div>
+      </header>
+
+      <div class="mode-banner" id="mode-banner" role="status">
+        <span class="pill pill-demo">DEMO / PREVIEW</span>
+        <p class="mode-banner-text">
+          <strong>DEMO / PREVIEW MODE</strong> — Not connected to Tauri backend.
+          Synthetic rotating tokens and local radio states are simulated strictly in this browser.
+        </p>
+      </div>
+
+      <section class="stepper" aria-label="Connection pipeline">
+        <div class="step-item" id="step-ble">
+          <span class="step-index">1</span>
+          <span class="step-label">BLE Proximity</span>
+        </div>
+        <span class="step-connector" aria-hidden="true"></span>
+        <div class="step-item" id="step-match">
+          <span class="step-index">2</span>
+          <span class="step-label">Hash Match</span>
+        </div>
+        <span class="step-connector" aria-hidden="true"></span>
+        <div class="step-item" id="step-lane">
+          <span class="step-index">3</span>
+          <span class="step-label">Encrypted Lane</span>
+        </div>
+        <span class="step-connector" aria-hidden="true"></span>
+        <div class="step-item" id="step-session">
+          <span class="step-index">4</span>
+          <span class="step-label">Session</span>
+        </div>
+      </section>
+
+      <main class="cards-grid">
+        <section class="card" aria-labelledby="ble-card-title">
+          <div class="card-header">
+            <div class="card-heading">
+              <div class="card-icon icon-ble" aria-hidden="true">
+                <span class="radar-core"></span>
+                <span class="radar-ring"></span>
+              </div>
+              <div>
+                <h2 id="ble-card-title">BLE Proximity Discovery</h2>
+                <p class="card-caption">Privacy-preserving rotating beacon scan</p>
+              </div>
+            </div>
+            <span class="pill pill-idle" id="ble-state-pill">
+              <span class="pill-dot" aria-hidden="true"></span>
+              <span id="ble-state-text">Idle</span>
+            </span>
+          </div>
+
+          <div class="metric-strip">
+            <div class="metric-block">
+              <span class="metric-label">Signal Strength</span>
+              <div class="signal-row">
+                <div class="signal-bars bars-0" id="signal-bars" aria-hidden="true">
+                  <span class="bar bar-1"></span>
+                  <span class="bar bar-2"></span>
+                  <span class="bar bar-3"></span>
+                  <span class="bar bar-4"></span>
+                </div>
+                <span class="metric-value mono" id="rssi-value">—</span>
+              </div>
+            </div>
+            <div class="metric-block metric-align-right">
+              <span class="metric-label">Matched Peer Ref</span>
+              <span class="metric-value mono" id="peer-id-value">None</span>
+            </div>
+          </div>
+
+          <div class="token-panel">
+            <div class="token-header">
+              <span class="metric-label">Truncated Rotating Hash ID</span>
+              <span class="pill pill-demo token-demo-chip" id="token-demo-chip">DEMO</span>
+            </div>
+            <div class="token-value-row">
+              <code class="token-short" id="short-token-id">---- ----</code>
+              <code class="token-full" id="rotating-hash-hex">Awaiting paired beacon</code>
+            </div>
+            <p class="token-note">
+              Rotates every 5 min · No email, static MAC, or device name broadcast
+            </p>
+          </div>
+
+          <div class="card-actions">
+            <button type="button" class="btn btn-primary" id="scan-btn">Scan BLE</button>
+            <p class="action-hint" id="scan-hint">Ready to scan nearby paired device.</p>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="lane-card-title">
+          <div class="card-header">
+            <div class="card-heading">
+              <div class="card-icon icon-lane" aria-hidden="true">
+                <span class="lock-shackle"></span>
+                <span class="lock-body"></span>
+              </div>
+              <div>
+                <h2 id="lane-card-title">Encrypted Transport Lane</h2>
+                <p class="card-caption">Channel-matched P2P with pinned TLS 1.3 fallback</p>
+              </div>
+            </div>
+            <span class="pill pill-secure" id="security-pill">
+              <span class="pill-dot" aria-hidden="true"></span>
+              <span id="security-text">TLS 1.3 · Pinned Ed25519</span>
+            </span>
+          </div>
+
+          <div class="lane-display">
+            <div class="lane-display-top">
+              <span class="metric-label">Transport Lane</span>
+              <span class="pill pill-idle" id="lane-pill">Disconnected</span>
+            </div>
+            <div class="lane-title" id="lane-label">No active lane</div>
+            <p class="lane-detail" id="lane-detail">
+              Discovered peer lane will be selected automatically with pinned TLS 1.3 enforcement.
+            </p>
+          </div>
+
+          <dl class="detail-grid">
+            <div class="detail-item">
+              <dt>Fallback Reason</dt>
+              <dd id="fallback-reason-value">None</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Session State</dt>
+              <dd id="session-lifecycle-value">Idle</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Protocol</dt>
+              <dd class="mono" id="protocol-version-value">v1</dd>
+            </div>
+          </dl>
+
+          <div class="card-actions">
+            <button type="button" class="btn btn-accent" id="connect-btn" disabled>Connect</button>
+            <p class="action-hint" id="connect-hint">
+              Scan and match a paired beacon to enable encrypted connect.
+            </p>
+          </div>
+        </section>
+      </main>
+
+      <section class="demo-panel" id="demo-controls" aria-labelledby="demo-controls-title">
+        <div class="demo-panel-header">
+          <div>
+            <h2 id="demo-controls-title">Preview Controls</h2>
+            <p class="demo-caption">Exercise discovery, fallback, and token rotation states locally</p>
+          </div>
+          <span class="pill pill-demo">Local Simulation Only</span>
+        </div>
+        <div class="demo-buttons">
+          <button type="button" class="btn btn-secondary" id="demo-wifi-direct-btn">
+            Simulate Peer Found (Wi-Fi Direct)
+          </button>
+          <button type="button" class="btn btn-secondary" id="demo-hotspot-btn">
+            Simulate Hotspot Fallback (LAN)
+          </button>
+          <button type="button" class="btn btn-secondary" id="demo-p2p-off-btn">
+            Simulate Wi-Fi Direct Off (LAN)
+          </button>
+          <button type="button" class="btn btn-secondary" id="demo-rotate-btn">
+            Rotate Hash Token
+          </button>
+          <button type="button" class="btn btn-ghost" id="demo-reset-btn">
+            Reset
+          </button>
+        </div>
+      </section>
+
+      <div class="status-bar" id="status-message" role="status" aria-live="polite">
+        Preview initialized — click Scan BLE or use Preview Controls to inspect Level 3 states.
+      </div>
+
+      <footer class="app-footer">
+        <p>
+          Cryptographic keys, TLS 1.3 termination, and BLE matching remain exclusively in the Rust
+          backend.
+        </p>
+        <span class="footer-chip mono">CSP: Strict 'self'</span>
+      </footer>
+    </div>
   </body>
 </html>

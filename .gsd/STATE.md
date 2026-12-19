@@ -7,20 +7,20 @@ updated: 2026-12-19
 ## Current Position
 
 **Milestone:** Modorid v1.0 Beta
-**Phase:** 2 - Encrypted Split-Lane Transport (Code Verified 12/12; ⏳ HW Checks Open) → Phase 3
-**Status:** phase 2 automated verification passed (`.gsd/phases/2/VERIFICATION.md`); ready to merge/push and execute Phase 3
-**Branch:** `feat/level-2-quic-transport` (5 commits ahead of `main` @ `v0.1.0-level1-code`: `6901926`, `095daf0`, `0437d99`, `62358e1`, `9fc7534`)
-**Plan:** 5/5 Phase 2 plans complete; 5/5 Phase 3 plans ready in `.gsd/phases/3/`
+**Phase:** 3 - BLE Discovery & Wi-Fi Direct (Code Verified 12/12; ⏳ HW Checks Open) → Phase 4
+**Status:** phase 3 automated verification passed (`.gsd/phases/3/VERIFICATION.md`); ready to merge/push and execute Phase 4
+**Branch:** `feat/level-3-ble-wifidirect` (5 commits ahead of `main` @ `v0.2.0-level2-code`: `8003d9a`, `cae82f6`, `9fd9116`, `222f587`, `20e3260`)
+**Plan:** 5/5 Phase 3 plans complete; 5/5 Phase 4 plans ready in `.gsd/phases/4/`
 
 ## Last Action
 
-Merged Phase 1 into `main` (`v0.1.0-level1-code`) and pushed to `origin`. Executed all 5 Phase 2 plans (`quinn 0.11.12` + `rustls 0.23.49` TLS 1.3-only on `ring 0.17.14`), ran live `--smoke-quic-loopback`, and passed independent `gsd-verifier` (12/12 automated must-haves).
+Merged Phase 2 into `main` (`v0.2.0-level2-code`) and pushed to `origin`. Executed all 5 Phase 3 plans (`android-app/`, `modorid-discovery`, Java↔Rust BLE interop, strict-CSP Connect UI), verified `node --check` + `--smoke-quic-loopback`, and passed independent `gsd-verifier` (12/12 automated must-haves).
 
 ## Next Steps
 
-1. Commit `.gsd/phases/2/` + updated tracking docs, merge `feat/level-2-quic-transport` → `main` (`v0.2.0-level2-code`), push to `origin`.
-2. Create `feat/level-3-ble-wifidirect` off `main`, execute Phase 3 plans (5 plans across 3 waves), verify, open Connect UI, merge & push.
-3. Proceed sequentially through Phase 4 (Biometrics, Dark Screen & Logs) and Phase 5 (CI/CD, Signing & Release).
+1. Commit `.gsd/phases/3/` + updated tracking docs, merge `feat/level-3-ble-wifidirect` → `main` (`v0.3.0-level3-code`), push to `origin`.
+2. Create `feat/level-4-security-ux` off `main`, execute Phase 4 plans (5 plans across 3 waves), verify, merge & push.
+3. Plan & execute Phase 5 (CI/CD, Signing & Beta Release), verify, merge & push.
 
 ## Active Decisions
 
