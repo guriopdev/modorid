@@ -1,0 +1,46 @@
+// Modorid wire protocol — Video lane schema (Lane A: unreliable QUIC datagrams).
+// Doc comments describe wire semantics only; never transmit frame metadata containing PII.
+
+namespace Modorid.Protocol;
+
+/// Video codec identifier for raw encoded NAL payloads.
+enum CodecId : ubyte {
+  UNKNOWN = 0,
+  H264 = 1,
+  HEVC = 2,
+}
+
+/// Bit flags describing special video frame payloads.
+enum VideoFlags : ubyte (bit_flags) {
+  /// Payload carries codec configuration bytes (e.g., SPS/PPS/VPS).
+  CONFIG,
+  /// Final packet emitted before clean stream teardown.
+  END_OF_STREAM,
+}
+
+/// Single encoded video frame (or MTU-sized fragment) carried over Lane A.
+table VideoFrame {
+  /// Monotonically increasing frame sequence number per session.
+  frame_id: ulong;
+  /// Sender capture timestamp in microseconds since stream epoch.
+  timestamp_us: ulong;
+  /// True when payload begins or contains an IDR keyframe.
+  is_keyframe: bool;
+  /// Codec used to encode payload bytes.
+  codec_id: CodecId;
+  /// Bit flags for codec config or end-of-stream signaling.
+  flags: VideoFlags;
+  /// Encoded frame width in pixels.
+  width: ushort;
+  /// Encoded frame height in pixels.
+  height: ushort;
+  /// Zero-based fragment index for datagram MTU splitting (Level 2+).
+  fragment_index: ushort = 0;
+  /// Total number of fragments belonging to frame_id (1 if unfragmented).
+  fragment_count: ushort = 1;
+  /// Raw H.264/HEVC NAL unit bytes.
+  payload: [ubyte] (required);
+}
+
+root_type VideoFrame;
+file_identifier "MVID";

@@ -1,0 +1,33 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Secrets & Keys (NEVER commit)
+*.jks
+*.keystore
+*.pem
+*.key
+.env
+.env.*
+local.properties
+google-services.json
+
+# Android / Gradle
+android-app/build/
+android-app/.gradle/
+mirror-helper/build/
+*.apk
+*.aab
+
+# Rust / Tauri
+desktop-app/src-tauri/target/
+desktop-app/node_modules/
+desktop-app/dist/
+
+# Tooling & Temp Verification Artifacts
+__pycache__/
+*.pyc
+.tools/
+*.bin
